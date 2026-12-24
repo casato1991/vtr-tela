@@ -1323,6 +1323,17 @@ function addRemoteTile(peerId, connId, stream, label){
   const tileId = peerId+'__'+connId;
   const grid = document.getElementById('screensGrid');
   const name = (participants[peerId]||{}).name || peerId;
+
+  // Trava extra contra telas "fantasma": se já existe alguma tela na tabela com o MESMO NOME
+  // de jogador (pode ser uma conexão velha/duplicada do mesmo player, de uma aba antiga que
+  // ficou aberta), remove ela(s) antes de criar a nova. Cada player só pode aparecer 1 vez.
+  Object.keys(remoteTiles).forEach(tid=>{
+    if(tid===tileId) return;
+    const t = remoteTiles[tid];
+    const otherName = (participants[t.peerId]||{}).name || t.peerId;
+    if(otherName === name){ t.el.remove(); delete remoteTiles[tid]; }
+  });
+
   const tile = document.createElement('div');
   tile.className='tile'; tile.id='tile_'+tileId;
   tile.innerHTML = `
