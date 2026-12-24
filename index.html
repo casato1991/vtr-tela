@@ -1116,14 +1116,15 @@ async function startSharing(targetIds){
     });
   }catch(err){ log('Compartilhamento cancelado ou negado.','err'); return; }
 
-  // Desliga qualquer transmissão anterior antes de abrir a nova — evita telas duplicadas/bugadas
-  // nos players quando você troca de "compartilhar para 1" para "compartilhar para todos" (ou vice-versa).
-  Object.keys(localShares).forEach(sid=> stopLocalShare(sid));
+  // Cada clique em "Compartilhar tela" agora ABRE uma tela nova (Tela 1, Tela 2, ...) em vez de
+  // substituir a anterior — assim quem tem 2 monitores pode compartilhar os dois ao mesmo tempo,
+  // cada um em sua própria caixa, e os outros players veem "Tela 1" e "Tela 2" separadas.
+  // Para parar uma tela específica, usa o botão "■ Parar" dela (cada caixa tem o seu).
 
   shareCounter++;
   const shareId = 'share'+shareCounter;
-  const screenNumber = Object.keys(localShares).length+1;
-  const label = `Tela ${screenNumber}`;
+  // Usa o contador geral (nunca repete/reaproveita número), mesmo depois de parar e abrir outras telas.
+  const label = `Tela ${shareCounter}`;
   const track = stream.getVideoTracks()[0];
   track.addEventListener('ended', ()=> stopLocalShare(shareId));
 
