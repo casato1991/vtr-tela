@@ -195,7 +195,12 @@
   }
   .tile.tileFull .tileVideoWrap{flex:1;aspect-ratio:unset;border-radius:0;}
   .tile.tileFull .fsBtn{top:14px;right:14px;width:30px;height:30px;font-size:14px;}
-  .tile.tileFull .exitHint{position:absolute;bottom:14px;left:16px;font-size:11px;color:#9aa3b2;background:rgba(0,0,0,.5);padding:5px 10px;border-radius:6px;}
+  .tile.tileFull .exitHint{
+    position:absolute;bottom:14px;left:16px;font-size:12px;font-weight:700;color:#fff;
+    background:rgba(228,87,46,.85);border:1px solid rgba(255,255,255,.25);padding:7px 14px;
+    border-radius:7px;cursor:pointer;
+  }
+  .tile.tileFull .exitHint:hover{background:rgba(228,87,46,1);}
 
   #eventsLog{
     height:92px;flex-shrink:0;border-top:1px solid var(--line);background:var(--bg1);
@@ -405,13 +410,21 @@ function toggleTileFullscreen(tileEl){
   document.querySelectorAll('.tile.tileFull').forEach(t=>{
     t.classList.remove('tileFull');
     const hint = t.querySelector('.exitHint'); if(hint) hint.remove();
+    const fsb = t.querySelector('.fsBtn'); if(fsb){ fsb.textContent='⛶'; fsb.title='Tela cheia'; }
   });
   if(!already){
     tileEl.classList.add('tileFull');
-    const hint = document.createElement('div');
-    hint.className='exitHint'; hint.textContent='Esc ou clique em ✕ para sair da tela cheia';
+    const hint = document.createElement('button');
+    hint.className='exitHint'; hint.innerHTML='✕ Sair da tela cheia';
+    hint.title='Sair da tela cheia (ou tecle Esc, ou clique duas vezes no vídeo)';
+    hint.addEventListener('click', ()=> exitAllTileFullscreen());
     tileEl.querySelector('.tileVideoWrap').appendChild(hint);
+    const fsb = tileEl.querySelector('.fsBtn'); if(fsb){ fsb.textContent='✕'; fsb.title='Sair da tela cheia'; }
   }
+}
+function exitAllTileFullscreen(){
+  const full = document.querySelector('.tile.tileFull');
+  if(full) toggleTileFullscreen(full);
 }
 document.addEventListener('keydown', e=>{
   if(e.key==='Escape'){
@@ -433,6 +446,14 @@ function buildLobby(){
   }
 }
 buildLobby();
+
+/* ---------------- Nome salvo (login simples por nick) ---------------- */
+(function restoreSavedName(){
+  try{
+    const saved = localStorage.getItem('vtr_playerName');
+    if(saved) document.getElementById('nameInput').value = saved;
+  }catch(e){}
+})();
 
 document.getElementById('sendQualSeg').addEventListener('click', e=>{
   const btn = e.target.closest('.qualBtn'); if(!btn) return;
@@ -463,6 +484,7 @@ document.getElementById('micToggle').addEventListener('click', async ()=>{
 async function joinRoom(room){
   myName = document.getElementById('nameInput').value.trim() || `Player${Math.floor(Math.random()*999)}`;
   document.getElementById('nameInput').value = myName;
+  try{ localStorage.setItem('vtr_playerName', myName); }catch(e){}
   myRoom = room;
   log(`Entrando na Sala ${room} como "${myName}"...`);
 
@@ -489,7 +511,8 @@ function tryClaimSlot(id){
         settled=true;
         try{p.destroy();}catch(e){}
         resolve(false);
-      } else {
+      } else if(err.type !== 'peer-unavailable'){
+        // "peer-unavailable" aqui só significa que aquele slot da sala está vazio — é normal, não é erro de verdade.
         log('Erro de conexão: '+err.type,'err');
       }
     });
@@ -587,6 +610,7 @@ function enterRoomUI(){
 document.getElementById('backToLobby').addEventListener('click', ()=> leaveRoom(false));
 
 function leaveRoom(wasKicked){
+  exitAllTileFullscreen();
   broadcastData({type:'bye'});
   Object.values(localShares).forEach(s=> stopLocalShare(s.id));
   if(myPeer) myPeer.destroy();
@@ -753,7 +777,7 @@ function addLocalTile(shareId, label, stream){
   const tile = document.createElement('div');
   tile.className='tile isLocal'; tile.id='tile_local_'+shareId;
   tile.innerHTML = `
-    <div class="tileVideoWrap">
+    <div class="tileVideoWrap" title="Clique duas vezes para tela cheia">
       <video autoplay muted playsinline></video>
       <div class="tileBadge">Você</div>
       <button class="fsBtn" title="Tela cheia">⛶</button>
@@ -765,6 +789,7 @@ function addLocalTile(shareId, label, stream){
     </div>`;
   tile.querySelector('video').srcObject = stream;
   tile.querySelector('.fsBtn').addEventListener('click', ()=> toggleTileFullscreen(tile));
+  tile.querySelector('.tileVideoWrap').addEventListener('dblclick', ()=> toggleTileFullscreen(tile));
   const pauseBtn = tile.querySelector('.btnPause');
   let paused=false;
   pauseBtn.addEventListener('click', ()=>{
@@ -787,7 +812,7 @@ function addRemoteTile(peerId, connId, stream, label){
   const tile = document.createElement('div');
   tile.className='tile'; tile.id='tile_'+tileId;
   tile.innerHTML = `
-    <div class="tileVideoWrap">
+    <div class="tileVideoWrap" title="Clique duas vezes para tela cheia">
       <video autoplay playsinline></video>
       <div class="tileBadge">${label}</div>
       <button class="fsBtn" title="Tela cheia">⛶</button>
@@ -807,6 +832,10 @@ function addRemoteTile(peerId, connId, stream, label){
   const video = tile.querySelector('video');
   video.srcObject = stream;
   tile.querySelector('.fsBtn').addEventListener('click', ()=> toggleTileFullscreen(tile));
+  tile.querySelector('.tileVideoWrap').addEventListener('dblclick', e=>{
+    if(e.target.closest('.btnHide')) return;
+    toggleTileFullscreen(tile);
+  });
   tile.querySelector('.btnHide').addEventListener('click', e=>{
     const hidden = tile.classList.toggle('hiddenLocal');
     video.style.display = hidden? 'none':'block';
