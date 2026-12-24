@@ -1323,6 +1323,10 @@ async function startSharing(targetIds){
 
 function callPeerWithShare(peerId, shareId){
   const share = localShares[shareId]; if(!share) return;
+  // Se já existe uma chamada anterior pra esse MESMO player nessa MESMA tela (ex.: reconexão,
+  // "hello" repetido, re-pedido de watch), fecha ela antes de abrir outra — sem isso a antiga
+  // fica pendurada pra sempre e cada repetição soma mais uma tela duplicada pra quem assiste.
+  if(share.calls[peerId]){ try{ share.calls[peerId].close(); }catch(e){} }
   const call = myPeer.call(peerId, share.stream, {metadata:{label:share.label, shareId}});
   share.calls[peerId] = call;
   applySenderBitrate(call, QUAL[share.quality].maxBitrate);
@@ -1410,12 +1414,15 @@ function addRemoteTile(peerId, connId, stream, label){
 
   // Trava extra contra telas "fantasma": se já existe alguma tela na tabela com o MESMO NOME
   // de jogador (pode ser uma conexão velha/duplicada do mesmo player, de uma aba antiga que
-  // ficou aberta), remove ela(s) antes de criar a nova. Cada player só pode aparecer 1 vez.
+  // ficou aberta) OU do MESMO peer técnico (ex.: a chamada de vídeo reconectou e criou uma
+  // chamada nova antes da antiga fechar), remove ela(s) antes de criar a nova. Cada player só
+  // pode aparecer 1 vez. O check por peerId é o mais confiável — não depende do nome já ter
+  // sido resolvido (evita a corrida em que o nome ainda aparece como o ID técnico).
   Object.keys(remoteTiles).forEach(tid=>{
     if(tid===tileId) return;
     const t = remoteTiles[tid];
     const otherName = (participants[t.peerId]||{}).name || t.peerId;
-    if(otherName === name){ t.el.remove(); delete remoteTiles[tid]; }
+    if(otherName === name || t.peerId === peerId){ t.el.remove(); delete remoteTiles[tid]; }
   });
 
   const tile = document.createElement('div');
