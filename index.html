@@ -238,6 +238,21 @@
   }
   .tile.tileFull .exitHint:hover{background:rgba(228,87,46,1);}
 
+  #toastStack{
+    position:absolute; top:14px; left:50%; transform:translateX(-50%); z-index:5000;
+    display:flex; flex-direction:column; gap:8px; align-items:center; pointer-events:none;
+  }
+  .toastMsg{
+    font-size:15px; font-weight:800; letter-spacing:.2px; color:#fff;
+    background:rgba(13,15,20,.92); border:1px solid var(--line2); border-radius:10px;
+    padding:10px 22px; box-shadow:0 8px 24px rgba(0,0,0,.45);
+    opacity:0; transform:translateY(-10px); transition:opacity .25s ease, transform .25s ease;
+  }
+  .toastMsg.show{opacity:1; transform:translateY(0);}
+  .toastMsg.join{border-color:#39c27a; color:#8ff0bf;}
+  .toastMsg.leave{border-color:#ff6b6b; color:#ffb3b3;}
+  .toastMsg.info{border-color:var(--accent,#e4572e); color:#ffd9c9;}
+
   #eventsLog{
     height:92px;flex-shrink:0;border-top:1px solid var(--line);background:var(--bg1);
     padding:8px 12px;overflow-y:auto;font-size:10.5px;color:var(--txt3);font-family:ui-monospace,monospace;
@@ -301,6 +316,7 @@
     </div>
 
     <div id="viewRoom">
+      <div id="toastStack"></div>
       <div id="sidebar">
         <div class="sideBlock">
           <div id="meRow"><div id="meDot"></div><div id="meNameLabel">—</div></div>
@@ -420,6 +436,21 @@ function log(msg, cls){
   d.textContent = `[${t}] ${msg}`;
   box.appendChild(d);
   box.scrollTop = box.scrollHeight;
+}
+
+/* Aviso grande e chamativo no topo da sala (além da linha no log pequeno) — kind: 'join' | 'leave' | 'info' */
+function showToast(msg, kind){
+  const stack = document.getElementById('toastStack');
+  if(!stack) return;
+  const el = document.createElement('div');
+  el.className = `toastMsg ${kind||'info'}`;
+  el.textContent = msg;
+  stack.appendChild(el);
+  requestAnimationFrame(()=> el.classList.add('show'));
+  setTimeout(()=>{
+    el.classList.remove('show');
+    setTimeout(()=> el.remove(), 300);
+  }, 4000);
 }
 
 async function sha256Hex(text){
@@ -914,22 +945,25 @@ function forgetStaleDuplicate(newPeerId, name){
 function wireDataConn(conn, session){
   conn.on('data', data=>{
     if(session !== roomSessionId) return; // conexão de uma sessão antiga (já saiu/trocou de sala) — ignora completamente
+    // Qualquer mensagem que chega conta como "sinal de vida" desse participante (usado pelo
+    // heartbeat pra detectar quem caiu/fechou sem avisar — ver checkStaleParticipants()).
+    if(participants[conn.peer]) participants[conn.peer].lastSeen = Date.now();
     if(data.type==='hello'){
       const isNew = forgetStaleDuplicate(conn.peer, data.name);
-      participants[conn.peer] = {name:data.name, isAdmin:!!data.isAdmin};
+      participants[conn.peer] = {name:data.name, isAdmin:!!data.isAdmin, lastSeen:Date.now()};
       renderParticipants();
       if(!dataConns[conn.peer]) dataConns[conn.peer]=conn;
       conn.send({type:'hello-ack', name:myName, isAdmin});
-      if(isNew) log(`${data.name} entrou na sala.`,'ok');
+      if(isNew){ log(`${data.name} entrou na sala.`,'ok'); showToast(`▶ ${data.name} entrou na sala`, 'join'); }
       if(micOn) ensureVoiceCallTo(conn.peer);
       // Avisa quem acabou de entrar sobre TODAS as telas que eu já estou compartilhando agora —
       // sem isso, quem entra depois do início do compartilhamento nunca fica sabendo.
       Object.values(localShares).filter(s=> s.open!==false).forEach(s=> conn.send({type:'share-open', shareId:s.id, label:s.label, open:true}));
     } else if(data.type==='hello-ack'){
       const isNew = forgetStaleDuplicate(conn.peer, data.name);
-      participants[conn.peer] = {name:data.name, isAdmin:!!data.isAdmin};
+      participants[conn.peer] = {name:data.name, isAdmin:!!data.isAdmin, lastSeen:Date.now()};
       renderParticipants();
-      if(isNew) log(`${data.name} entrou na sala.`,'ok');
+      if(isNew){ log(`${data.name} entrou na sala.`,'ok'); showToast(`▶ ${data.name} entrou na sala`, 'join'); }
       if(micOn) ensureVoiceCallTo(conn.peer);
       Object.values(localShares).filter(s=> s.open!==false).forEach(s=> conn.send({type:'share-open', shareId:s.id, label:s.label, open:true}));
     } else if(data.type==='bye'){
@@ -939,6 +973,9 @@ function wireDataConn(conn, session){
       removeAllTilesFromPeer(conn.peer);
       teardownVoiceAudio(conn.peer);
       log(`${leftName} saiu da sala.`);
+      showToast(`◀ ${leftName} saiu da sala`, 'leave');
+    } else if(data.type==='ping'){
+      // só serve pra atualizar o lastSeen acima — nenhuma ação extra necessária aqui.
     } else if(data.type==='paused'){
       setRemoteTilePaused(conn.peer, data.shareId, data.paused);
     } else if(data.type==='mic'){
@@ -1017,6 +1054,38 @@ function broadcastData(msg, targetIds){
 }
 
 /* ---------------- UI da sala ---------------- */
+let heartbeatSendTimer = null, heartbeatCheckTimer = null;
+const HEARTBEAT_INTERVAL_MS = 8000, HEARTBEAT_TIMEOUT_MS = 25000;
+
+/* Detecta quem travou/fechou sem avisar (sem mandar "bye"): se não chega NENHUMA mensagem
+   (nem o ping periódico) de um participante por tempo demais, trata como desconectado. */
+function checkStaleParticipants(){
+  const now = Date.now();
+  Object.keys(participants).forEach(pid=>{
+    const p = participants[pid];
+    if(p.lastSeen && (now - p.lastSeen) > HEARTBEAT_TIMEOUT_MS){
+      const name = p.name;
+      delete participants[pid];
+      renderParticipants();
+      removeAllTilesFromPeer(pid);
+      teardownVoiceAudio(pid);
+      delete dataConns[pid];
+      log(`${name} saiu da sala (conexão perdida).`);
+      showToast(`◀ ${name} saiu da sala (conexão perdida)`, 'leave');
+    }
+  });
+}
+
+function startHeartbeat(){
+  stopHeartbeat();
+  heartbeatSendTimer = setInterval(()=> broadcastData({type:'ping'}), HEARTBEAT_INTERVAL_MS);
+  heartbeatCheckTimer = setInterval(checkStaleParticipants, HEARTBEAT_INTERVAL_MS);
+}
+function stopHeartbeat(){
+  if(heartbeatSendTimer){ clearInterval(heartbeatSendTimer); heartbeatSendTimer=null; }
+  if(heartbeatCheckTimer){ clearInterval(heartbeatCheckTimer); heartbeatCheckTimer=null; }
+}
+
 function enterRoomUI(){
   stopLobbyOccupancyScan();
   document.getElementById('viewLobby').style.display='none';
@@ -1025,6 +1094,7 @@ function enterRoomUI(){
   document.getElementById('rhTitle').textContent = `Sala ${myRoom}`;
   document.getElementById('admPanel').style.display = isAdmin? 'block' : 'none';
   renderParticipants();
+  startHeartbeat();
 }
 
 document.getElementById('backToLobby').addEventListener('click', ()=> leaveRoom(false));
@@ -1032,6 +1102,7 @@ document.getElementById('backToLobby').addEventListener('click', ()=> leaveRoom(
 function leaveRoom(wasKicked){
   roomSessionId++; // invalida NA HORA qualquer conexão/chamada/mensagem desta sessão que ainda esteja "no ar"
   joiningInProgress = false;
+  stopHeartbeat();
   exitAllTileFullscreen();
   broadcastData({type:'bye'});
   Object.values(localShares).forEach(s=> stopLocalShare(s.id));
