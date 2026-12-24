@@ -1116,10 +1116,9 @@ async function startSharing(targetIds){
     });
   }catch(err){ log('Compartilhamento cancelado ou negado.','err'); return; }
 
-  // Cada clique em "Compartilhar tela" agora ABRE uma tela nova (Tela 1, Tela 2, ...) em vez de
-  // substituir a anterior — assim quem tem 2 monitores pode compartilhar os dois ao mesmo tempo,
-  // cada um em sua própria caixa, e os outros players veem "Tela 1" e "Tela 2" separadas.
-  // Para parar uma tela específica, usa o botão "■ Parar" dela (cada caixa tem o seu).
+  // Ao começar uma nova transmissão, desliga TODAS as anteriores primeiro — cada player só pode
+  // ter 1 tela ativa por vez; assim que a nova entra, a antiga some pra todo mundo (incl. tiles remotos).
+  Object.keys(localShares).forEach(sid=> stopLocalShare(sid));
 
   shareCounter++;
   const shareId = 'share'+shareCounter;
