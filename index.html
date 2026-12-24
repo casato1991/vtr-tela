@@ -77,6 +77,7 @@
     padding:10px 14px;font-size:13px;width:240px;outline:none;
   }
   .nameBox input:focus{border-color:var(--accent);}
+  .nameBox input[readonly]{color:var(--txt2);background:var(--bg1);cursor:not-allowed;}
   #roomGrid{display:grid;grid-template-columns:repeat(5,160px);gap:14px;}
   .roomCard{
     background:var(--bg3);border:1px solid var(--line);border-radius:12px;padding:16px 10px;
@@ -91,6 +92,15 @@
   }
   .roomCard button:disabled{background:#2a2f3a;color:#6b7280;cursor:not-allowed;}
   #lobbyHint{font-size:11px;color:var(--txt3);max-width:420px;text-align:center;}
+  #nickLockWrap{display:flex;flex-direction:column;align-items:center;gap:6px;margin-top:-4px;}
+  #nickLockMsg{font-size:10.5px;color:var(--txt3);}
+  #nickChangeLink{background:none;border:none;color:var(--txt3);font-size:10.5px;text-decoration:underline;padding:0;}
+  #nickChangeLink:hover{color:var(--accent2);}
+  #nickChangeBox{display:flex;align-items:center;gap:6px;}
+  #nickChangeBox input{background:var(--bg4);border:1px solid var(--line2);color:var(--txt);border-radius:7px;padding:6px 10px;font-size:11.5px;width:140px;outline:none;}
+  #nickChangeBox button{padding:6px 10px;border-radius:7px;border:none;background:var(--accent-grad);color:#fff;font-size:11px;font-weight:700;}
+  #nickChangeMsg{font-size:10px;color:var(--danger);}
+  #nickChangeMsg.ok{color:var(--ok);}
   #adminLoginWrap{display:flex;flex-direction:column;align-items:center;gap:6px;}
   #adminLoginLink{background:none;border:none;color:var(--txt3);font-size:10.5px;text-decoration:underline;padding:0;}
   #adminLoginLink:hover{color:var(--accent2);}
@@ -232,6 +242,15 @@
       <div class="nameBox">
         <input id="nameInput" type="text" placeholder="Seu nome / nick" maxlength="24">
       </div>
+      <div id="nickLockWrap" style="display:none;">
+        <span id="nickLockMsg">🔒 Nick travado para este navegador</span>
+        <button id="nickChangeLink" type="button">Trocar nick (precisa de um ADM)</button>
+        <div id="nickChangeBox" style="display:none;">
+          <input id="nickChangePassInput" type="password" placeholder="Chave de ADM">
+          <button id="nickChangeBtn" type="button">Destravar nick</button>
+          <span id="nickChangeMsg"></span>
+        </div>
+      </div>
       <div id="adminLoginWrap">
         <button id="adminLoginLink" type="button">Sou ADM</button>
         <div id="adminLoginBox" style="display:none;">
@@ -363,6 +382,50 @@ document.getElementById('adminLoginBtn').addEventListener('click', async ()=>{
   }
 });
 
+/* ---------------- Nick travado por navegador (ID salvo) ---------------- */
+function getOrCreatePlayerId(){
+  try{
+    let id = localStorage.getItem('vtr_playerId');
+    if(!id){
+      id = 'p_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2,10);
+      localStorage.setItem('vtr_playerId', id);
+    }
+    return id;
+  }catch(e){ return null; }
+}
+function lockNickUI(){
+  document.getElementById('nameInput').setAttribute('readonly','readonly');
+  document.getElementById('nickLockWrap').style.display='flex';
+  document.getElementById('nickLockMsg').textContent = '🔒 Nick travado para este navegador';
+  document.getElementById('nickChangeLink').style.display='inline';
+  document.getElementById('nickChangeBox').style.display='none';
+  document.getElementById('nickChangePassInput').value='';
+  document.getElementById('nickChangeMsg').textContent='';
+  document.getElementById('nickChangeMsg').classList.remove('ok');
+}
+function unlockNickUI(){
+  document.getElementById('nameInput').removeAttribute('readonly');
+  document.getElementById('nameInput').focus();
+  document.getElementById('nickChangeBox').style.display='none';
+  document.getElementById('nickChangeLink').style.display='none';
+  document.getElementById('nickLockMsg').textContent = '🔓 Nick destravado — edite e entre em uma sala para salvar.';
+}
+document.getElementById('nickChangeLink').addEventListener('click', ()=>{
+  document.getElementById('nickChangeBox').style.display='flex';
+  document.getElementById('nickChangeLink').style.display='none';
+});
+document.getElementById('nickChangeBtn').addEventListener('click', async ()=>{
+  const pass = document.getElementById('nickChangePassInput').value;
+  const hash = await sha256Hex(pass);
+  const msg = document.getElementById('nickChangeMsg');
+  if(hash === ADMIN_HASH){
+    msg.textContent = 'Autorizado por ADM.'; msg.classList.add('ok');
+    unlockNickUI();
+  } else {
+    msg.textContent = 'Chave de ADM incorreta.'; msg.classList.remove('ok');
+  }
+});
+
 /* ---------------- Janela: drag / resize / maximize / close ---------------- */
 (function windowChrome(){
   const win = document.getElementById('appWindow');
@@ -447,11 +510,16 @@ function buildLobby(){
 }
 buildLobby();
 
-/* ---------------- Nome salvo (login simples por nick) ---------------- */
+/* ---------------- Nome salvo (login simples por nick, por navegador) ---------------- */
+let myPlayerId = null;
 (function restoreSavedName(){
+  myPlayerId = getOrCreatePlayerId();
   try{
     const saved = localStorage.getItem('vtr_playerName');
-    if(saved) document.getElementById('nameInput').value = saved;
+    if(saved){
+      document.getElementById('nameInput').value = saved;
+      lockNickUI();
+    }
   }catch(e){}
 })();
 
@@ -485,6 +553,7 @@ async function joinRoom(room){
   myName = document.getElementById('nameInput').value.trim() || `Player${Math.floor(Math.random()*999)}`;
   document.getElementById('nameInput').value = myName;
   try{ localStorage.setItem('vtr_playerName', myName); }catch(e){}
+  lockNickUI();
   myRoom = room;
   log(`Entrando na Sala ${room} como "${myName}"...`);
 
