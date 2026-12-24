@@ -642,7 +642,7 @@ function buildLobby(){
   for(let r=1;r<=ROOMS;r++){
     const card = document.createElement('div');
     card.className='roomCard';
-    card.innerHTML = `<div class="rname">Sala ${r}</div><div class="rcount">verificando...</div><button data-room="${r}">Entrar</button>`;
+    card.innerHTML = `<div class="rname">Sala ${r}</div><div class="rcount">até 10 players</div><button data-room="${r}">Entrar</button>`;
     card.querySelector('button').addEventListener('click', ()=>joinRoom(r));
     grid.appendChild(card);
   }
