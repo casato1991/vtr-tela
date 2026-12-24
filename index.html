@@ -91,6 +91,23 @@
   }
   .roomCard button:disabled{background:#2a2f3a;color:#6b7280;cursor:not-allowed;}
   #lobbyHint{font-size:11px;color:var(--txt3);max-width:420px;text-align:center;}
+  #adminLoginWrap{display:flex;flex-direction:column;align-items:center;gap:6px;}
+  #adminLoginLink{background:none;border:none;color:var(--txt3);font-size:10.5px;text-decoration:underline;padding:0;}
+  #adminLoginLink:hover{color:var(--accent2);}
+  #adminLoginBox{display:flex;align-items:center;gap:6px;}
+  #adminLoginBox input{background:var(--bg4);border:1px solid var(--line2);color:var(--txt);border-radius:7px;padding:6px 10px;font-size:11.5px;width:140px;outline:none;}
+  #adminLoginBox button{padding:6px 10px;border-radius:7px;border:none;background:var(--accent-grad);color:#fff;font-size:11px;font-weight:700;}
+  #adminLoginMsg{font-size:10px;color:var(--danger);}
+  #adminLoginMsg.ok{color:var(--ok);}
+  .admBadge{font-size:9px;background:var(--accent-grad);color:#fff;padding:1px 5px;border-radius:5px;font-weight:700;margin-left:4px;}
+  .admActions{display:flex;gap:4px;}
+  .admActions button{width:20px;height:20px;border-radius:5px;border:1px solid var(--line2);background:var(--bg1);color:var(--txt3);font-size:10px;display:flex;align-items:center;justify-content:center;}
+  .admActions button:hover{border-color:var(--danger);color:#fff;background:var(--danger);}
+  .admMovePop{position:relative;}
+  .admMoveMenu{display:none;position:absolute;top:24px;right:0;background:var(--bg1);border:1px solid var(--line2);border-radius:8px;padding:5px;flex-direction:column;gap:2px;z-index:30;white-space:nowrap;}
+  .admMovePop.open .admMoveMenu{display:flex;}
+  .admMoveMenu button{font-size:9.5px;padding:3px 8px;border-radius:5px;border:none;background:transparent;color:var(--txt2);text-align:left;width:auto;height:auto;}
+  .admMoveMenu button:hover{background:#262b36;color:#fff;}
 
   /* ---------- Sala (room view) ---------- */
   #viewRoom{flex:1;display:none;position:relative;z-index:1;min-height:0;}
@@ -111,10 +128,12 @@
   .qualBtn.active{background:var(--accent-grad);border-color:var(--accent2);color:#fff;font-weight:700;}
 
   #partList{display:flex;flex-direction:column;gap:6px;}
-  .partRow{display:flex;align-items:center;gap:7px;background:var(--bg4);border:1px solid var(--line);border-radius:8px;padding:6px 8px;}
+  .partRow{display:flex;flex-direction:column;gap:6px;background:var(--bg4);border:1px solid var(--line);border-radius:8px;padding:6px 8px;}
+  .partRowTop{display:flex;align-items:center;gap:7px;}
+  .partRowBottom{display:flex;align-items:center;justify-content:flex-end;gap:6px;}
   .partDot{width:7px;height:7px;border-radius:50%;background:var(--ok);flex-shrink:0;}
-  .partName{font-size:11.5px;flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-  .partShareBtn{font-size:9.5px;padding:3px 8px;border-radius:6px;border:1px solid var(--line2);background:#262b36;color:var(--txt2);}
+  .partName{font-size:11.5px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .partShareBtn{font-size:9.5px;padding:3px 8px;border-radius:6px;border:1px solid var(--line2);background:#262b36;color:var(--txt2);flex-shrink:0;}
   .partShareBtn:hover{border-color:var(--accent);color:#fff;}
 
   #shareBtns{display:flex;flex-direction:column;gap:6px;}
@@ -208,6 +227,14 @@
       <div class="nameBox">
         <input id="nameInput" type="text" placeholder="Seu nome / nick" maxlength="24">
       </div>
+      <div id="adminLoginWrap">
+        <button id="adminLoginLink" type="button">Sou ADM</button>
+        <div id="adminLoginBox" style="display:none;">
+          <input id="adminPassInput" type="password" placeholder="Chave de ADM">
+          <button id="adminLoginBtn" type="button">Entrar como ADM</button>
+          <span id="adminLoginMsg"></span>
+        </div>
+      </div>
       <div id="roomGrid"></div>
       <div id="lobbyHint">Escolha uma sala para entrar. Cada sala suporta até 10 players. Suas telas e microfone só são compartilhados quando você clicar em "Compartilhar".</div>
     </div>
@@ -217,6 +244,11 @@
         <div class="sideBlock">
           <div id="meRow"><div id="meDot"></div><div id="meNameLabel">—</div></div>
           <button id="backToLobby">← Voltar para salas</button>
+        </div>
+
+        <div class="sideBlock" id="admPanel" style="display:none;">
+          <div class="sideLabel">Painel ADM</div>
+          <div style="font-size:10px;color:var(--txt3);line-height:1.4;">Use os ícones ao lado de cada participante: 👢 expulsar, 🔇 punir (silenciar mic), 🔀 mover de sala.</div>
         </div>
 
         <div class="sideBlock">
@@ -280,8 +312,11 @@ const QUAL = {
   alta:  {width:{ideal:1920},height:{ideal:1080},frameRate:{ideal:24},maxBitrate:2500000}
 };
 
+const ADMIN_HASH = "a287ae1898a7b8791515c61f886dfa6010ac09fe5163533865e86fd13b751cad";
+let isAdmin = false;
 let myName = "";
 let myRoom = null, mySlot = null, myPeer = null, myPeerId = null;
+let muteTimer = null;
 let dataConns = {};           // peerId -> DataConnection
 let participants = {};        // peerId -> {name}
 let localShares = {};         // localShareId -> {label, stream, track, calls:{peerId:MediaConnection}, quality}
@@ -299,6 +334,29 @@ function log(msg, cls){
   box.appendChild(d);
   box.scrollTop = box.scrollHeight;
 }
+
+async function sha256Hex(text){
+  const buf = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(buf)).map(b=>b.toString(16).padStart(2,'0')).join('');
+}
+
+document.getElementById('adminLoginLink').addEventListener('click', ()=>{
+  document.getElementById('adminLoginBox').style.display='flex';
+  document.getElementById('adminLoginLink').style.display='none';
+});
+document.getElementById('adminLoginBtn').addEventListener('click', async ()=>{
+  const pass = document.getElementById('adminPassInput').value;
+  const hash = await sha256Hex(pass);
+  const msg = document.getElementById('adminLoginMsg');
+  if(hash === ADMIN_HASH){
+    isAdmin = true;
+    msg.textContent = 'ADM confirmado.'; msg.classList.add('ok');
+    document.getElementById('adminPassInput').disabled = true;
+    document.getElementById('adminLoginBtn').disabled = true;
+  } else {
+    msg.textContent = 'Chave incorreta.'; msg.classList.remove('ok');
+  }
+});
 
 /* ---------------- Janela: drag / resize / maximize / close ---------------- */
 (function windowChrome(){
@@ -460,7 +518,7 @@ function connectToOtherSlots(){
     const conn = myPeer.connect(id, {reliable:true});
     conn.on('open', ()=>{
       dataConns[id] = conn;
-      conn.send({type:'hello', name:myName});
+      conn.send({type:'hello', name:myName, isAdmin});
       wireDataConn(conn);
     });
   }
@@ -469,12 +527,12 @@ function connectToOtherSlots(){
 function wireDataConn(conn){
   conn.on('data', data=>{
     if(data.type==='hello'){
-      participants[conn.peer] = {name:data.name};
+      participants[conn.peer] = {name:data.name, isAdmin:!!data.isAdmin};
       renderParticipants();
       if(!dataConns[conn.peer]) dataConns[conn.peer]=conn;
-      conn.send({type:'hello-ack', name:myName});
+      conn.send({type:'hello-ack', name:myName, isAdmin});
     } else if(data.type==='hello-ack'){
-      participants[conn.peer] = {name:data.name};
+      participants[conn.peer] = {name:data.name, isAdmin:!!data.isAdmin};
       renderParticipants();
     } else if(data.type==='bye'){
       delete participants[conn.peer];
@@ -486,6 +544,21 @@ function wireDataConn(conn){
       log(`${(participants[conn.peer]||{}).name || conn.peer}: microfone ${data.on?'ligado':'desligado'}.`);
     } else if(data.type==='quality-request'){
       applyOutgoingQuality(conn.peer, data.shareId, data.level);
+    } else if(data.type==='admin-kick'){
+      if(data.targetName===myName && (participants[conn.peer]||{}).isAdmin){
+        log('Você foi expulso da sala por um ADM.','err');
+        leaveRoom(true);
+      }
+    } else if(data.type==='admin-mute'){
+      if(data.targetName===myName && (participants[conn.peer]||{}).isAdmin){
+        forceMute(data.seconds||120);
+      }
+    } else if(data.type==='admin-move'){
+      if(data.targetName===myName && (participants[conn.peer]||{}).isAdmin){
+        log(`Um ADM te moveu para a Sala ${data.room}.`);
+        leaveRoom(true);
+        setTimeout(()=> joinRoom(data.room), 400);
+      }
     }
   });
   conn.on('close', ()=>{
@@ -504,13 +577,16 @@ function broadcastData(msg, targetIds){
 function enterRoomUI(){
   document.getElementById('viewLobby').style.display='none';
   document.getElementById('viewRoom').style.display='flex';
-  document.getElementById('meNameLabel').textContent = myName;
+  document.getElementById('meNameLabel').innerHTML = myName + (isAdmin? ' <span class="admBadge">ADM</span>' : '');
   document.getElementById('rhTitle').textContent = `Sala ${myRoom}`;
   document.getElementById('btnShareAll').disabled = false;
+  document.getElementById('admPanel').style.display = isAdmin? 'block' : 'none';
   renderParticipants();
 }
 
-document.getElementById('backToLobby').addEventListener('click', ()=>{
+document.getElementById('backToLobby').addEventListener('click', ()=> leaveRoom(false));
+
+function leaveRoom(wasKicked){
   broadcastData({type:'bye'});
   Object.values(localShares).forEach(s=> stopLocalShare(s.id));
   if(myPeer) myPeer.destroy();
@@ -518,8 +594,30 @@ document.getElementById('backToLobby').addEventListener('click', ()=>{
   document.getElementById('screensGrid').innerHTML='';
   document.getElementById('viewRoom').style.display='none';
   document.getElementById('viewLobby').style.display='flex';
-  log('Você saiu da sala.');
-});
+  if(!wasKicked) log('Você saiu da sala.');
+}
+
+function forceMute(seconds){
+  if(micOn){
+    micStream.getTracks().forEach(t=>t.stop());
+    micOn=false;
+    const btn=document.getElementById('micToggle');
+    btn.classList.remove('on'); btn.classList.add('off');
+  }
+  const btn = document.getElementById('micToggle');
+  btn.disabled = true;
+  let remaining = seconds;
+  log(`Você foi silenciado por um ADM (${seconds}s).`,'err');
+  if(muteTimer) clearInterval(muteTimer);
+  muteTimer = setInterval(()=>{
+    remaining--;
+    if(remaining<=0){
+      clearInterval(muteTimer); muteTimer=null;
+      btn.disabled=false;
+      log('Silenciamento encerrado — você já pode ligar o microfone.','ok');
+    }
+  }, 1000);
+}
 
 function renderParticipants(){
   const box = document.getElementById('partList');
@@ -531,10 +629,46 @@ function renderParticipants(){
     return;
   }
   ids.forEach(id=>{
+    const p = participants[id];
     const row = document.createElement('div');
     row.className='partRow';
-    row.innerHTML = `<div class="partDot"></div><div class="partName">${participants[id].name}</div><button class="partShareBtn">Compartilhar</button>`;
+    const badge = p.isAdmin? '<span class="admBadge">ADM</span>' : '';
+    let admHtml = '';
+    if(isAdmin){
+      admHtml = `<div class="admActions">
+          <button class="admKick" title="Expulsar da sala">👢</button>
+          <button class="admMute" title="Punir (silenciar mic)">🔇</button>
+          <div class="admMovePop"><button class="admMoveBtn" title="Mover de sala">🔀</button>
+            <div class="admMoveMenu">
+              <button data-r="1">Sala 1</button><button data-r="2">Sala 2</button><button data-r="3">Sala 3</button>
+              <button data-r="4">Sala 4</button><button data-r="5">Sala 5</button>
+            </div>
+          </div>
+        </div>`;
+    }
+    row.innerHTML = `<div class="partRowTop"><div class="partDot"></div><div class="partName">${p.name}${badge}</div></div>
+      <div class="partRowBottom">${admHtml}<button class="partShareBtn">Compartilhar</button></div>`;
     row.querySelector('.partShareBtn').addEventListener('click', ()=> startSharing([id]));
+    if(isAdmin){
+      row.querySelector('.admKick').addEventListener('click', ()=>{
+        broadcastData({type:'admin-kick', targetName:p.name}, [id]);
+        log(`Comando de expulsão enviado para ${p.name}.`);
+      });
+      row.querySelector('.admMute').addEventListener('click', ()=>{
+        broadcastData({type:'admin-mute', targetName:p.name, seconds:120}, [id]);
+        log(`Comando de punição (silenciar 120s) enviado para ${p.name}.`);
+      });
+      const movePop = row.querySelector('.admMovePop');
+      row.querySelector('.admMoveBtn').addEventListener('click', ()=> movePop.classList.toggle('open'));
+      row.querySelectorAll('.admMoveMenu button').forEach(b=>{
+        b.addEventListener('click', ()=>{
+          const room = parseInt(b.dataset.r,10);
+          broadcastData({type:'admin-move', targetName:p.name, room}, [id]);
+          log(`Comando para mover ${p.name} para a Sala ${room} enviado.`);
+          movePop.classList.remove('open');
+        });
+      });
+    }
     box.appendChild(row);
   });
 }
