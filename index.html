@@ -138,6 +138,16 @@
   .qualBtn.active{background:var(--accent-grad);border-color:var(--accent2);color:#fff;font-weight:700;}
 
   #partList{display:flex;flex-direction:column;gap:6px;}
+  #availSharesList, #pendingReqList{display:flex;flex-direction:column;gap:6px;}
+  .availShareRow{display:flex;justify-content:space-between;align-items:center;gap:6px;font-size:10.5px;color:var(--txt2);}
+  .reqBtn{font-size:9.5px;padding:4px 8px;border-radius:6px;border:1px solid var(--line2);background:#262b36;color:var(--txt2);flex-shrink:0;}
+  .reqBtn:hover{border-color:var(--accent);color:#fff;}
+  .reqPending{font-size:9.5px;color:var(--txt3);font-style:italic;flex-shrink:0;}
+  .pendingReqRow{display:flex;flex-direction:column;align-items:flex-start;background:var(--bg4);padding:7px 9px;border-radius:7px;font-size:10.5px;color:var(--txt2);gap:4px;}
+  .pendingReqBtns{display:flex;gap:6px;}
+  .pendingReqBtns button{font-size:9.5px;padding:4px 9px;border-radius:6px;border:none;font-weight:700;}
+  .acceptBtn{background:var(--ok);color:#06331c;}
+  .denyBtn{background:var(--danger);color:#fff;}
   .partRow{display:flex;flex-direction:column;gap:6px;background:var(--bg4);border:1px solid var(--line);border-radius:8px;padding:6px 8px;}
   .partRowTop{display:flex;align-items:center;gap:7px;}
   .partRowBottom{display:flex;align-items:center;justify-content:flex-end;gap:6px;}
@@ -155,13 +165,26 @@
   .bigBtn:disabled{opacity:.45;cursor:not-allowed;}
   .bigBtn.danger{background:var(--danger);}
 
-  #micRow{display:flex;align-items:center;justify-content:space-between;}
-  #micToggle{
-    width:34px;height:34px;border-radius:50%;border:1px solid var(--line2);background:var(--bg4);
-    color:var(--txt2);display:flex;align-items:center;justify-content:center;font-size:14px;
+  #micRow{display:flex;align-items:center;justify-content:center;gap:14px;}
+  .voiceBtn{
+    width:38px;height:38px;border-radius:50%;border:1px solid var(--line2);background:var(--bg4);
+    color:var(--txt2);display:flex;align-items:center;justify-content:center;font-size:15px;
+    transition:background .15s,border-color .15s;
   }
-  #micToggle.on{background:var(--accent-grad);border-color:var(--accent2);color:#fff;}
-  #micToggle.off{background:var(--danger);border-color:#ff6b6b;color:#fff;}
+  .voiceBtn.on{background:var(--ok);border-color:var(--ok);color:#06331c;}
+  .voiceBtn.off{background:var(--danger);border-color:#ff6b6b;color:#fff;}
+  .voiceLabel{font-size:9px;color:var(--txt2);text-align:center;margin-top:3px;}
+  .voiceCol{display:flex;flex-direction:column;align-items:center;}
+
+  #shareMainPop{position:relative;}
+  #shareMainMenu{
+    display:none;position:absolute;top:calc(100% + 6px);left:0;right:0;background:var(--bg4);
+    border:1px solid var(--line2);border-radius:8px;padding:6px;flex-direction:column;gap:4px;z-index:25;
+  }
+  #shareMainPop.open #shareMainMenu{display:flex;}
+  #shareMainMenu button{font-size:11px;padding:9px 10px;border-radius:7px;border:1px solid var(--line2);background:#1b1f27;color:var(--txt);text-align:left;font-weight:600;}
+  #shareMainMenu button:hover{border-color:var(--accent2);color:#fff;background:#262b36;}
+  #shareMainMenu button small{display:block;font-weight:400;color:var(--txt2);font-size:9.5px;margin-top:2px;}
 
   #mainArea{flex:1;display:flex;flex-direction:column;min-width:0;}
   #roomHeader{height:38px;flex-shrink:0;display:flex;align-items:center;padding:0 14px;gap:8px;border-bottom:1px solid var(--line);}
@@ -276,10 +299,16 @@
         </div>
 
         <div class="sideBlock">
-          <div class="sideLabel">Meu microfone</div>
+          <div class="sideLabel">Áudio</div>
           <div id="micRow">
-            <span style="font-size:11px;color:var(--txt2);">Transmitir áudio</span>
-            <button id="micToggle" class="off" title="Ligar/desligar microfone">🎤</button>
+            <div class="voiceCol">
+              <button id="micToggle" class="voiceBtn off" title="Ligar/desligar microfone">🎤</button>
+              <div class="voiceLabel">Microfone</div>
+            </div>
+            <div class="voiceCol">
+              <button id="foneToggle" class="voiceBtn on" title="Ligar/desligar áudio recebido">🎧</button>
+              <div class="voiceLabel">Fone</div>
+            </div>
           </div>
         </div>
 
@@ -296,10 +325,23 @@
 
         <div class="sideBlock">
           <div class="sideLabel">Compartilhar</div>
-          <div id="shareBtns">
-            <button class="bigBtn" id="btnShareScreen">🖥️ Compartilhar nova tela</button>
-            <button class="bigBtn secondary" id="btnShareAll" disabled>📡 Compartilhar p/ todos</button>
+          <div id="shareMainPop">
+            <button class="bigBtn" id="btnShareMain">🖥️ Compartilhar tela ▾</button>
+            <div id="shareMainMenu">
+              <button data-mode="all">📡 Para todos<small>Vai direto pra tela de todo mundo, sem pedir.</small></button>
+              <button data-mode="single">🔒 Tela única<small>ADMs entram automático. Os outros players pedem permissão.</small></button>
+            </div>
           </div>
+        </div>
+
+        <div class="sideBlock" id="availSharesBlock" style="display:none;">
+          <div class="sideLabel">Telas disponíveis</div>
+          <div id="availSharesList"></div>
+        </div>
+
+        <div class="sideBlock" id="pendingReqBlock" style="display:none;">
+          <div class="sideLabel">Pedidos de acesso</div>
+          <div id="pendingReqList"></div>
         </div>
 
         <div class="sideBlock" style="flex:1;min-height:0;display:flex;flex-direction:column;">
@@ -345,7 +387,9 @@ let dataConns = {};           // peerId -> DataConnection
 let participants = {};        // peerId -> {name}
 let localShares = {};         // localShareId -> {label, stream, track, calls:{peerId:MediaConnection}, quality}
 let remoteTiles = {};         // tileId (peerId+shareId) -> {video, el, paused, peerId}
-let micStream = null, micOn = false;
+let availableShares = {};     // peerId::shareId -> {peerId, shareId, label, ownerName, granted, requested} (telas de outros, do MEU ponto de vista)
+let pendingWatchRequests = {};// peerId::shareId -> {peerId, shareId, name, label} (pedidos recebidos para as MINHAS telas)
+let micStream = null, micOn = false, deafened = false;
 let sendQuality = "media";
 let shareCounter = 0;
 
@@ -364,6 +408,25 @@ async function sha256Hex(text){
   return Array.from(new Uint8Array(buf)).map(b=>b.toString(16).padStart(2,'0')).join('');
 }
 
+function confirmAdminLoggedIn(){
+  isAdmin = true;
+  try{ localStorage.setItem('vtr_isAdmin', '1'); }catch(e){}
+  if(myRoom){
+    broadcastData({type:'hello', name:myName, isAdmin}); // avisa a sala que agora sou ADM
+    const admPanel = document.getElementById('admPanel');
+    if(admPanel) admPanel.style.display='block';
+    // qualquer tela já disponível que eu ainda não vejo, peço (e será aprovada automaticamente por ser ADM)
+    Object.values(availableShares).forEach(v=>{
+      if(!v.granted && !v.requested){
+        v.requested = true;
+        const conn = dataConns[v.peerId];
+        if(conn && conn.open) conn.send({type:'watch-request', shareId:v.shareId});
+      }
+    });
+    renderAvailableShares();
+  }
+}
+
 document.getElementById('adminLoginLink').addEventListener('click', ()=>{
   document.getElementById('adminLoginBox').style.display='flex';
   document.getElementById('adminLoginLink').style.display='none';
@@ -373,14 +436,28 @@ document.getElementById('adminLoginBtn').addEventListener('click', async ()=>{
   const hash = await sha256Hex(pass);
   const msg = document.getElementById('adminLoginMsg');
   if(hash === ADMIN_HASH){
-    isAdmin = true;
     msg.textContent = 'ADM confirmado.'; msg.classList.add('ok');
     document.getElementById('adminPassInput').disabled = true;
     document.getElementById('adminLoginBtn').disabled = true;
+    confirmAdminLoggedIn();
   } else {
     msg.textContent = 'Chave incorreta.'; msg.classList.remove('ok');
   }
 });
+/* ADM já confirmado neste navegador antes — não precisa digitar a senha de novo */
+(function restoreAdminLogin(){
+  try{
+    if(localStorage.getItem('vtr_isAdmin') === '1'){
+      confirmAdminLoggedIn();
+      document.getElementById('adminLoginLink').style.display='none';
+      document.getElementById('adminLoginBox').style.display='flex';
+      document.getElementById('adminPassInput').style.display='none';
+      document.getElementById('adminLoginBtn').style.display='none';
+      const msg = document.getElementById('adminLoginMsg');
+      msg.textContent = '✅ ADM (lembrado neste navegador)'; msg.classList.add('ok');
+    }
+  }catch(e){}
+})();
 
 /* ---------------- Nick travado por navegador (ID salvo) ---------------- */
 function getOrCreatePlayerId(){
@@ -531,22 +608,67 @@ document.getElementById('sendQualSeg').addEventListener('click', e=>{
   log(`Qualidade de envio definida: ${sendQuality}.`);
 });
 
-document.getElementById('micToggle').addEventListener('click', async ()=>{
+async function setMicOn(on){
   const btn = document.getElementById('micToggle');
-  if(!micOn){
-    try{
-      micStream = await navigator.mediaDevices.getUserMedia({audio:true});
-      micOn = true; btn.classList.remove('off'); btn.classList.add('on');
-      log('Microfone ativado.','ok');
-      broadcastData({type:'mic', on:true});
-    }catch(err){ log('Não foi possível acessar o microfone: '+err.message,'err'); }
+  if(on){
+    if(!micStream){
+      try{
+        micStream = await navigator.mediaDevices.getUserMedia({audio:true});
+      }catch(err){ log('Não foi possível acessar o microfone: '+err.message,'err'); return; }
+    }
+    micStream.getAudioTracks().forEach(t=> t.enabled=true);
+    micOn=true; btn.classList.remove('off'); btn.classList.add('on');
+    log('Microfone ativado.','ok');
+    Object.keys(dataConns).forEach(pid=> ensureVoiceCallTo(pid));
+    broadcastData({type:'mic', on:true});
   } else {
-    micStream.getTracks().forEach(t=>t.stop());
+    if(micStream) micStream.getAudioTracks().forEach(t=> t.enabled=false);
     micOn=false; btn.classList.remove('on'); btn.classList.add('off');
     log('Microfone desligado.');
     broadcastData({type:'mic', on:false});
   }
-});
+}
+document.getElementById('micToggle').addEventListener('click', ()=> setMicOn(!micOn));
+
+function setDeafened(on){
+  deafened = on;
+  const btn = document.getElementById('foneToggle');
+  if(deafened){
+    btn.classList.remove('on'); btn.classList.add('off');
+    log('Fone desligado — você não vai ouvir ninguém.');
+    if(micOn) setMicOn(false); // igual ao Discord: ensurdecer também muta o microfone
+  } else {
+    btn.classList.remove('off'); btn.classList.add('on');
+    log('Fone ligado.','ok');
+  }
+  Object.values(voiceAudioEls).forEach(a=> a.muted = deafened);
+}
+document.getElementById('foneToggle').addEventListener('click', ()=> setDeafened(!deafened));
+
+/* ---- Voz (chamadas de áudio persistentes, tipo canal de voz) ---- */
+let voiceCalls = {};       // peerId -> MediaConnection (minha chamada de voz PARA ele)
+let voiceAudioEls = {};    // peerId -> elemento <audio> tocando o áudio recebido DELE
+
+function ensureVoiceCallTo(peerId){
+  if(!myPeer || !micStream || voiceCalls[peerId]) return;
+  const call = myPeer.call(peerId, micStream, {metadata:{kind:'voice'}});
+  if(!call) return;
+  voiceCalls[peerId] = call;
+  call.on('close', ()=> delete voiceCalls[peerId]);
+  call.on('error', ()=> delete voiceCalls[peerId]);
+}
+function teardownVoiceAudio(peerId){
+  const a = voiceAudioEls[peerId];
+  if(a){ a.pause(); a.srcObject=null; a.remove(); delete voiceAudioEls[peerId]; }
+  if(voiceCalls[peerId]){ try{voiceCalls[peerId].close();}catch(e){} delete voiceCalls[peerId]; }
+}
+function setupVoiceAudio(peerId, stream){
+  teardownVoiceAudio(peerId);
+  const a = document.createElement('audio');
+  a.autoplay = true; a.srcObject = stream; a.muted = deafened; a.style.display='none';
+  document.body.appendChild(a);
+  voiceAudioEls[peerId] = a;
+}
 
 /* ---------------- Entrar na sala (claim de slot determinístico) ---------------- */
 async function joinRoom(room){
@@ -594,10 +716,23 @@ function wirePeerIncoming(p){
     wireDataConn(conn);
   });
   p.on('call', call=>{
+    if(call.metadata && call.metadata.kind==='voice'){
+      call.answer();
+      call.on('stream', stream=> setupVoiceAudio(call.peer, stream));
+      call.on('close', ()=> teardownVoiceAudio(call.peer));
+      return;
+    }
     const screenLabel = (call.metadata && call.metadata.label) || 'Tela';
+    const shareKey = call.metadata && call.metadata.shareId ? (call.peer+'::'+call.metadata.shareId) : null;
     call.answer();
-    call.on('stream', stream=> addRemoteTile(call.peer, call.connectionId, stream, screenLabel));
-    call.on('close', ()=> removeRemoteTile(call.peer, call.connectionId));
+    call.on('stream', stream=>{
+      addRemoteTile(call.peer, call.connectionId, stream, screenLabel);
+      if(shareKey && availableShares[shareKey]){ availableShares[shareKey].granted = true; renderAvailableShares(); }
+    });
+    call.on('close', ()=>{
+      removeRemoteTile(call.peer, call.connectionId);
+      if(shareKey){ delete availableShares[shareKey]; renderAvailableShares(); }
+    });
     // guarda a call para permitir ajuste de bitrate pedido pelo viewer, do lado de quem ENVIA
     registerIncomingCallForQuality(call);
   });
@@ -616,20 +751,42 @@ function connectToOtherSlots(){
   }
 }
 
+/* Remove qualquer participante antigo com o MESMO nome mas peerId diferente — acontece quando
+   alguém cai e reconecta com um novo slot/peerId antes do "bye" antigo chegar (evita nome duplicado). */
+function forgetStaleDuplicate(newPeerId, name){
+  const wasAlready = !!participants[newPeerId];
+  Object.keys(participants).forEach(pid=>{
+    if(pid!==newPeerId && participants[pid].name===name){
+      delete participants[pid];
+      removeAllTilesFromPeer(pid);
+    }
+  });
+  return !wasAlready;
+}
+
 function wireDataConn(conn){
   conn.on('data', data=>{
     if(data.type==='hello'){
+      const isNew = forgetStaleDuplicate(conn.peer, data.name);
       participants[conn.peer] = {name:data.name, isAdmin:!!data.isAdmin};
       renderParticipants();
       if(!dataConns[conn.peer]) dataConns[conn.peer]=conn;
       conn.send({type:'hello-ack', name:myName, isAdmin});
+      if(isNew) log(`${data.name} entrou na sala.`,'ok');
+      if(micOn) ensureVoiceCallTo(conn.peer);
     } else if(data.type==='hello-ack'){
+      const isNew = forgetStaleDuplicate(conn.peer, data.name);
       participants[conn.peer] = {name:data.name, isAdmin:!!data.isAdmin};
       renderParticipants();
+      if(isNew) log(`${data.name} entrou na sala.`,'ok');
+      if(micOn) ensureVoiceCallTo(conn.peer);
     } else if(data.type==='bye'){
+      const leftName = (participants[conn.peer]||{}).name || 'Um player';
       delete participants[conn.peer];
       renderParticipants();
       removeAllTilesFromPeer(conn.peer);
+      teardownVoiceAudio(conn.peer);
+      log(`${leftName} saiu da sala.`);
     } else if(data.type==='paused'){
       setRemoteTilePaused(conn.peer, data.shareId, data.paused);
     } else if(data.type==='mic'){
@@ -651,6 +808,42 @@ function wireDataConn(conn){
         leaveRoom(true);
         setTimeout(()=> joinRoom(data.room), 400);
       }
+    } else if(data.type==='share-open'){
+      const key = conn.peer+'::'+data.shareId;
+      const ownerName = (participants[conn.peer]||{}).name || conn.peer;
+      if(!availableShares[key]) availableShares[key] = {peerId:conn.peer, shareId:data.shareId, label:data.label, ownerName, granted:false, requested:false};
+      if(isAdmin && !availableShares[key].requested){
+        availableShares[key].requested = true;
+        if(conn.open) conn.send({type:'watch-request', shareId:data.shareId});
+      }
+      renderAvailableShares();
+    } else if(data.type==='share-closed' || data.type==='bye-share'){
+      const key = conn.peer+'::'+data.shareId;
+      delete availableShares[key];
+      delete pendingWatchRequests[key];
+      renderAvailableShares(); renderPendingRequests();
+    } else if(data.type==='watch-request'){
+      const share = localShares[data.shareId];
+      if(!share) return;
+      const requesterIsAdmin = (participants[conn.peer]||{}).isAdmin;
+      const requesterName = (participants[conn.peer]||{}).name || conn.peer;
+      if(requesterIsAdmin){
+        callPeerWithShare(conn.peer, data.shareId);
+        log(`ADM ${requesterName} entrou automaticamente em "${share.label}" (sem precisar pedir).`,'ok');
+        if(conn.open) conn.send({type:'watch-approved', shareId:data.shareId});
+      } else {
+        const key = conn.peer+'::'+data.shareId;
+        pendingWatchRequests[key] = {peerId:conn.peer, shareId:data.shareId, name:requesterName, label:share.label};
+        renderPendingRequests();
+        log(`${requesterName} pediu permissão para assistir "${share.label}".`);
+      }
+    } else if(data.type==='watch-approved'){
+      log(`Pedido aprovado — entrando na tela...`,'ok');
+    } else if(data.type==='watch-denied'){
+      const key = conn.peer+'::'+data.shareId;
+      if(availableShares[key]){ availableShares[key].requested = false; }
+      log(`Seu pedido para assistir a tela foi recusado.`,'err');
+      renderAvailableShares();
     }
   });
   conn.on('close', ()=>{
@@ -671,7 +864,6 @@ function enterRoomUI(){
   document.getElementById('viewRoom').style.display='flex';
   document.getElementById('meNameLabel').innerHTML = myName + (isAdmin? ' <span class="admBadge">ADM</span>' : '');
   document.getElementById('rhTitle').textContent = `Sala ${myRoom}`;
-  document.getElementById('btnShareAll').disabled = false;
   document.getElementById('admPanel').style.display = isAdmin? 'block' : 'none';
   renderParticipants();
 }
@@ -682,21 +874,22 @@ function leaveRoom(wasKicked){
   exitAllTileFullscreen();
   broadcastData({type:'bye'});
   Object.values(localShares).forEach(s=> stopLocalShare(s.id));
-  if(myPeer) myPeer.destroy();
-  dataConns={}; participants={}; localShares={}; remoteTiles={};
+  Object.keys(voiceAudioEls).forEach(pid=> teardownVoiceAudio(pid));
+  const peerToDestroy = myPeer; myPeer = null;
+  // espera um instante pro "bye" sair pela rede antes de destruir a conexão (evita duplicar nome ao reentrar)
+  setTimeout(()=>{ if(peerToDestroy) peerToDestroy.destroy(); }, 250);
+  dataConns={}; participants={}; localShares={}; remoteTiles={}; voiceCalls={}; voiceAudioEls={};
+  availableShares={}; pendingWatchRequests={};
+  renderAvailableShares(); renderPendingRequests();
   document.getElementById('screensGrid').innerHTML='';
   document.getElementById('viewRoom').style.display='none';
   document.getElementById('viewLobby').style.display='flex';
   if(!wasKicked) log('Você saiu da sala.');
 }
+window.addEventListener('pagehide', ()=>{ try{ broadcastData({type:'bye'}); }catch(e){} });
 
 function forceMute(seconds){
-  if(micOn){
-    micStream.getTracks().forEach(t=>t.stop());
-    micOn=false;
-    const btn=document.getElementById('micToggle');
-    btn.classList.remove('on'); btn.classList.add('off');
-  }
+  if(micOn) setMicOn(false);
   const btn = document.getElementById('micToggle');
   btn.disabled = true;
   let remaining = seconds;
@@ -710,6 +903,67 @@ function forceMute(seconds){
       log('Silenciamento encerrado — você já pode ligar o microfone.','ok');
     }
   }, 1000);
+}
+
+/* ---------------- Telas disponíveis de outros (pedir pra assistir) ---------------- */
+function renderAvailableShares(){
+  const wrap = document.getElementById('availSharesBlock');
+  const box = document.getElementById('availSharesList');
+  if(!wrap || !box) return;
+  const items = Object.entries(availableShares).filter(([,v])=> !v.granted);
+  if(items.length===0){ wrap.style.display='none'; box.innerHTML=''; return; }
+  wrap.style.display='block';
+  box.innerHTML='';
+  items.forEach(([key,v])=>{
+    const row = document.createElement('div');
+    row.className='availShareRow';
+    row.innerHTML = `<span>${v.ownerName} — ${v.label}</span>`;
+    if(v.requested){
+      row.innerHTML += `<span class="reqPending">Pedido enviado…</span>`;
+    } else {
+      row.innerHTML += `<button class="reqBtn">Pedir pra assistir</button>`;
+      row.querySelector('.reqBtn').addEventListener('click', ()=>{
+        const conn = dataConns[v.peerId];
+        if(conn && conn.open) conn.send({type:'watch-request', shareId:v.shareId});
+        v.requested = true;
+        renderAvailableShares();
+        log(`Pedido enviado para assistir "${v.label}" de ${v.ownerName}.`);
+      });
+    }
+    box.appendChild(row);
+  });
+}
+
+/* ---------------- Pedidos recebidos para assistir as MINHAS telas ---------------- */
+function renderPendingRequests(){
+  const wrap = document.getElementById('pendingReqBlock');
+  const box = document.getElementById('pendingReqList');
+  if(!wrap || !box) return;
+  const keys = Object.keys(pendingWatchRequests);
+  if(keys.length===0){ wrap.style.display='none'; box.innerHTML=''; return; }
+  wrap.style.display='block';
+  box.innerHTML='';
+  keys.forEach(key=>{
+    const req = pendingWatchRequests[key];
+    const row = document.createElement('div');
+    row.className='pendingReqRow';
+    row.innerHTML = `<span>${req.name} quer assistir "${req.label}"</span>
+      <div class="pendingReqBtns"><button class="acceptBtn">✓ Aceitar</button><button class="denyBtn">✕ Recusar</button></div>`;
+    row.querySelector('.acceptBtn').addEventListener('click', ()=>{
+      callPeerWithShare(req.peerId, req.shareId);
+      const conn = dataConns[req.peerId]; if(conn && conn.open) conn.send({type:'watch-approved', shareId:req.shareId});
+      log(`Permitido: ${req.name} agora vê "${req.label}".`,'ok');
+      delete pendingWatchRequests[key];
+      renderPendingRequests();
+    });
+    row.querySelector('.denyBtn').addEventListener('click', ()=>{
+      const conn = dataConns[req.peerId]; if(conn && conn.open) conn.send({type:'watch-denied', shareId:req.shareId});
+      log(`Recusado o pedido de ${req.name} para "${req.label}".`);
+      delete pendingWatchRequests[key];
+      renderPendingRequests();
+    });
+    box.appendChild(row);
+  });
 }
 
 function renderParticipants(){
@@ -766,8 +1020,21 @@ function renderParticipants(){
   });
 }
 
-document.getElementById('btnShareScreen').addEventListener('click', ()=> startSharing(null));
-document.getElementById('btnShareAll').addEventListener('click', ()=> startSharing(Object.keys(dataConns)));
+document.getElementById('btnShareMain').addEventListener('click', e=>{
+  e.stopPropagation();
+  document.getElementById('shareMainPop').classList.toggle('open');
+});
+document.querySelectorAll('#shareMainMenu button').forEach(b=>{
+  b.addEventListener('click', ()=>{
+    document.getElementById('shareMainPop').classList.remove('open');
+    if(b.dataset.mode==='all') startSharing(Object.keys(dataConns));
+    else startSharing(null);
+  });
+});
+document.addEventListener('click', e=>{
+  const pop = document.getElementById('shareMainPop');
+  if(pop && !pop.contains(e.target)) pop.classList.remove('open');
+});
 
 /* ---------------- Compartilhar tela(s) própria(s) — multi-monitor ---------------- */
 async function startSharing(targetIds){
@@ -779,6 +1046,10 @@ async function startSharing(targetIds){
     });
   }catch(err){ log('Compartilhamento cancelado ou negado.','err'); return; }
 
+  // Desliga qualquer transmissão anterior antes de abrir a nova — evita telas duplicadas/bugadas
+  // nos players quando você troca de "compartilhar para 1" para "compartilhar para todos" (ou vice-versa).
+  Object.keys(localShares).forEach(sid=> stopLocalShare(sid));
+
   shareCounter++;
   const shareId = 'share'+shareCounter;
   const screenNumber = Object.keys(localShares).length+1;
@@ -789,9 +1060,18 @@ async function startSharing(targetIds){
   localShares[shareId] = {id:shareId, label, stream, track, calls:{}, quality:sendQuality};
   addLocalTile(shareId, label, stream);
 
-  const ids = targetIds && targetIds.length ? targetIds : Object.keys(dataConns);
-  ids.forEach(pid=> callPeerWithShare(pid, shareId));
-  log(`Compartilhando "${label}" (${ids.length} destinatário(s), qualidade ${sendQuality}).`,'ok');
+  if(targetIds === null){
+    // Compartilhamento "aberto": ADMs entram automaticamente, os demais players precisam pedir permissão.
+    const adminIds = Object.keys(participants).filter(pid=> participants[pid].isAdmin);
+    adminIds.forEach(pid=> callPeerWithShare(pid, shareId));
+    broadcastData({type:'share-open', shareId, label});
+    log(`Compartilhando "${label}" — ADMs entraram automaticamente; os outros players precisam pedir permissão para assistir.`,'ok');
+  } else {
+    const ids = targetIds.length ? targetIds : Object.keys(dataConns);
+    ids.forEach(pid=> callPeerWithShare(pid, shareId));
+    broadcastData({type:'share-open', shareId, label}, Object.keys(dataConns).filter(pid=> !ids.includes(pid)));
+    log(`Compartilhando "${label}" (${ids.length} destinatário(s) diretos, qualidade ${sendQuality}).`,'ok');
+  }
 }
 
 function callPeerWithShare(peerId, shareId){
@@ -808,7 +1088,9 @@ function stopLocalShare(shareId){
   delete localShares[shareId];
   const tile = document.getElementById('tile_local_'+shareId);
   if(tile) tile.remove();
-  broadcastData({type:'bye-share', shareId});
+  broadcastData({type:'share-closed', shareId});
+  Object.keys(pendingWatchRequests).forEach(key=>{ if(pendingWatchRequests[key].shareId===shareId) delete pendingWatchRequests[key]; });
+  renderPendingRequests();
   log(`Parou de compartilhar "${share.label}".`);
 }
 
