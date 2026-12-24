@@ -400,6 +400,7 @@ const ADMIN_HASH = "a287ae1898a7b8791515c61f886dfa6010ac09fe5163533865e86fd13b75
 let isAdmin = false;
 let myName = "";
 let myRoom = null, mySlot = null, myPeer = null, myPeerId = null;
+let roomSessionId = 0; // incrementado a cada entrada/saída de sala — invalida conexões/eventos de sessões antigas (evita telas "fantasma")
 let muteTimer = null;
 let dataConns = {};           // peerId -> DataConnection
 let participants = {};        // peerId -> {name}
@@ -641,12 +642,75 @@ function buildLobby(){
   for(let r=1;r<=ROOMS;r++){
     const card = document.createElement('div');
     card.className='roomCard';
-    card.innerHTML = `<div class="rname">Sala ${r}</div><div class="rcount">até 10 players</div><button data-room="${r}">Entrar</button>`;
+    card.innerHTML = `<div class="rname">Sala ${r}</div><div class="rcount">verificando...</div><button data-room="${r}">Entrar</button>`;
     card.querySelector('button').addEventListener('click', ()=>joinRoom(r));
     grid.appendChild(card);
   }
 }
 buildLobby();
+
+/* ---------------- Contagem de players por sala (lobby), sem servidor próprio ---------------- */
+/* Usa um peer "sonda" temporário que tenta conectar em cada um dos 10 slots de cada sala:
+   se conectar (open), o slot está ocupado; se não responder em alguns segundos, está livre.
+   Isso é só pra MOSTRAR a contagem no lobby — não participa da sala de verdade. */
+let lobbyProbePeer = null;
+let lobbyScanTimer = null;
+let lobbyScanRunning = false;
+
+function updateRoomCardCount(room, count){
+  const grid = document.getElementById('roomGrid');
+  const card = grid.children[room-1];
+  if(card){
+    const el = card.querySelector('.rcount');
+    if(el) el.textContent = `${count} / ${SLOTS_PER_ROOM} players`;
+  }
+}
+
+function scanLobbyOccupancyOnce(){
+  if(!lobbyProbePeer || lobbyProbePeer.destroyed || lobbyScanRunning) return;
+  lobbyScanRunning = true;
+  let roomsPending = ROOMS;
+  for(let r=1;r<=ROOMS;r++){
+    let count=0, slotsPending=SLOTS_PER_ROOM;
+    const roomDone = ()=>{ roomsPending--; if(roomsPending===0) lobbyScanRunning=false; };
+    const slotDone = ()=>{ slotsPending--; if(slotsPending===0){ updateRoomCardCount(r, count); roomDone(); } };
+    for(let s=1;s<=SLOTS_PER_ROOM;s++){
+      const id = `vtr_sala${r}_slot${s}`;
+      let settled=false;
+      let conn;
+      try{ conn = lobbyProbePeer.connect(id, {reliable:true}); }catch(e){ slotDone(); continue; }
+      const timeout = setTimeout(()=>{
+        if(settled) return; settled=true;
+        try{ conn.close(); }catch(e){}
+        slotDone();
+      }, 2500);
+      conn.on('open', ()=>{
+        if(settled) return; settled=true;
+        clearTimeout(timeout);
+        count++;
+        try{ conn.close(); }catch(e){}
+        slotDone();
+      });
+    }
+  }
+}
+
+function startLobbyOccupancyScan(){
+  if(lobbyScanTimer) return; // já rodando
+  if(!lobbyProbePeer || lobbyProbePeer.destroyed){
+    lobbyProbePeer = new Peer({debug:0});
+    // ignora silenciosamente "peer-unavailable" (é o esperado pra todo slot livre); só evita erro não tratado.
+    lobbyProbePeer.on('error', err=>{ if(err.type!=='peer-unavailable'){ /* sonda falhou por outro motivo — sem ação, só não derruba a página */ } });
+    lobbyProbePeer.on('open', ()=>{ scanLobbyOccupancyOnce(); });
+  } else {
+    scanLobbyOccupancyOnce();
+  }
+  lobbyScanTimer = setInterval(scanLobbyOccupancyOnce, 10000);
+}
+
+function stopLobbyOccupancyScan(){
+  if(lobbyScanTimer){ clearInterval(lobbyScanTimer); lobbyScanTimer=null; }
+}
 
 /* ---------------- Nome salvo (login simples por nick, por navegador) ---------------- */
 let myPlayerId = null;
@@ -732,7 +796,15 @@ function setupVoiceAudio(peerId, stream){
 }
 
 /* ---------------- Entrar na sala (claim de slot determinístico) ---------------- */
+let joiningInProgress = false;
+
 async function joinRoom(room){
+  if(joiningInProgress) return; // evita 2 entradas simultâneas (ex.: clique duplo no botão "Entrar")
+  joiningInProgress = true;
+  // Cada entrada/saída de sala ganha um número de sessão novo. Qualquer conexão, chamada ou
+  // mensagem que pertença a uma sessão antiga (ex.: ficou "no ar" de uma entrada/saída anterior)
+  // vai ser ignorada a partir daqui — é o que evita as telas "fantasma" duplicadas.
+  const mySession = ++roomSessionId;
   myName = document.getElementById('nameInput').value.trim() || `Player${Math.floor(Math.random()*999)}`;
   document.getElementById('nameInput').value = myName;
   try{ localStorage.setItem('vtr_playerName', myName); }catch(e){}
@@ -741,23 +813,32 @@ async function joinRoom(room){
   log(`Entrando na Sala ${room} como "${myName}"...`);
 
   for(let slot=1; slot<=SLOTS_PER_ROOM; slot++){
+    if(mySession !== roomSessionId){ joiningInProgress=false; return; } // o usuário já saiu/trocou de sala enquanto esperávamos
     const id = `vtr_sala${room}_slot${slot}`;
-    const ok = await tryClaimSlot(id);
+    const ok = await tryClaimSlot(id, mySession);
+    if(mySession !== roomSessionId){ joiningInProgress=false; return; }
     if(ok){
       mySlot = slot; myPeerId = id;
       enterRoomUI();
-      connectToOtherSlots();
+      connectToOtherSlots(mySession);
+      joiningInProgress = false;
       return;
     }
   }
+  joiningInProgress = false;
   log('Sala cheia (10/10). Tente outra sala.','err');
 }
 
-function tryClaimSlot(id){
+function tryClaimSlot(id, session){
   return new Promise(resolve=>{
     const p = new Peer(id, {debug:0});
     let settled=false;
-    p.on('open', ()=>{ if(!settled){ settled=true; myPeer=p; wirePeerIncoming(p); resolve(true); } });
+    p.on('open', ()=>{
+      if(settled) return;
+      settled=true;
+      if(session !== roomSessionId){ try{p.destroy();}catch(e){} resolve(false); return; }
+      myPeer=p; wirePeerIncoming(p, session); resolve(true);
+    });
     p.on('error', err=>{
       if(!settled){
         settled=true;
@@ -771,15 +852,17 @@ function tryClaimSlot(id){
   });
 }
 
-function wirePeerIncoming(p){
+function wirePeerIncoming(p, session){
   p.on('connection', conn=>{
+    if(session !== roomSessionId){ try{conn.close();}catch(e){} return; }
     dataConns[conn.peer] = conn;
-    wireDataConn(conn);
+    wireDataConn(conn, session);
   });
   p.on('call', call=>{
+    if(session !== roomSessionId){ try{call.close();}catch(e){} return; }
     if(call.metadata && call.metadata.kind==='voice'){
       call.answer();
-      call.on('stream', stream=> setupVoiceAudio(call.peer, stream));
+      call.on('stream', stream=>{ if(session===roomSessionId) setupVoiceAudio(call.peer, stream); });
       call.on('close', ()=> teardownVoiceAudio(call.peer));
       return;
     }
@@ -787,10 +870,12 @@ function wirePeerIncoming(p){
     const shareKey = call.metadata && call.metadata.shareId ? (call.peer+'::'+call.metadata.shareId) : null;
     call.answer();
     call.on('stream', stream=>{
+      if(session !== roomSessionId) return; // sessão antiga (já saiu/trocou de sala) — ignora, não cria tile fantasma
       addRemoteTile(call.peer, call.connectionId, stream, screenLabel);
       if(shareKey && availableShares[shareKey]){ availableShares[shareKey].granted = true; renderAvailableShares(); }
     });
     call.on('close', ()=>{
+      if(session !== roomSessionId) return;
       removeRemoteTile(call.peer, call.connectionId);
       if(shareKey){ delete availableShares[shareKey]; renderAvailableShares(); }
     });
@@ -799,15 +884,16 @@ function wirePeerIncoming(p){
   });
 }
 
-function connectToOtherSlots(){
+function connectToOtherSlots(session){
   for(let slot=1; slot<=SLOTS_PER_ROOM; slot++){
     if(slot===mySlot) continue;
     const id = `vtr_sala${myRoom}_slot${slot}`;
     const conn = myPeer.connect(id, {reliable:true});
     conn.on('open', ()=>{
+      if(session !== roomSessionId){ try{conn.close();}catch(e){} return; }
       dataConns[id] = conn;
       conn.send({type:'hello', name:myName, isAdmin});
-      wireDataConn(conn);
+      wireDataConn(conn, session);
     });
   }
 }
@@ -825,8 +911,9 @@ function forgetStaleDuplicate(newPeerId, name){
   return !wasAlready;
 }
 
-function wireDataConn(conn){
+function wireDataConn(conn, session){
   conn.on('data', data=>{
+    if(session !== roomSessionId) return; // conexão de uma sessão antiga (já saiu/trocou de sala) — ignora completamente
     if(data.type==='hello'){
       const isNew = forgetStaleDuplicate(conn.peer, data.name);
       participants[conn.peer] = {name:data.name, isAdmin:!!data.isAdmin};
@@ -931,6 +1018,7 @@ function broadcastData(msg, targetIds){
 
 /* ---------------- UI da sala ---------------- */
 function enterRoomUI(){
+  stopLobbyOccupancyScan();
   document.getElementById('viewLobby').style.display='none';
   document.getElementById('viewRoom').style.display='flex';
   document.getElementById('meNameLabel').innerHTML = myName + (isAdmin? ' <span class="admBadge">ADM</span>' : '');
@@ -942,6 +1030,8 @@ function enterRoomUI(){
 document.getElementById('backToLobby').addEventListener('click', ()=> leaveRoom(false));
 
 function leaveRoom(wasKicked){
+  roomSessionId++; // invalida NA HORA qualquer conexão/chamada/mensagem desta sessão que ainda esteja "no ar"
+  joiningInProgress = false;
   exitAllTileFullscreen();
   broadcastData({type:'bye'});
   Object.values(localShares).forEach(s=> stopLocalShare(s.id));
