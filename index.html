@@ -933,12 +933,23 @@ function connectToOtherSlots(session){
    alguém cai e reconecta com um novo slot/peerId antes do "bye" antigo chegar (evita nome duplicado). */
 function forgetStaleDuplicate(newPeerId, name){
   const wasAlready = !!participants[newPeerId];
+  let changed = false;
   Object.keys(participants).forEach(pid=>{
     if(pid!==newPeerId && participants[pid].name===name){
       delete participants[pid];
       removeAllTilesFromPeer(pid);
+      teardownVoiceAudio(pid);
+      // Fecha de vez a conexão fantasma (antes só escondíamos ela na lista, mas ela continuava
+      // viva por trás e seguia mandando "share-open"/pedidos de tela sem parar — por isso as
+      // telas duplicadas voltavam mesmo depois de "sumir" da lista de participantes).
+      const oldConn = dataConns[pid];
+      if(oldConn){ try{ oldConn.close(); }catch(e){} }
+      delete dataConns[pid];
+      Object.keys(availableShares).forEach(key=>{ if(availableShares[key].peerId===pid){ delete availableShares[key]; changed=true; } });
+      Object.keys(pendingWatchRequests).forEach(key=>{ if(pendingWatchRequests[key].peerId===pid){ delete pendingWatchRequests[key]; changed=true; } });
     }
   });
+  if(changed){ renderAvailableShares(); renderPendingRequests(); }
   return !wasAlready;
 }
 
@@ -952,6 +963,7 @@ function wireDataConn(conn, session){
       const isNew = forgetStaleDuplicate(conn.peer, data.name);
       participants[conn.peer] = {name:data.name, isAdmin:!!data.isAdmin, lastSeen:Date.now()};
       renderParticipants();
+      refreshTileNamesForPeer(conn.peer);
       if(!dataConns[conn.peer]) dataConns[conn.peer]=conn;
       conn.send({type:'hello-ack', name:myName, isAdmin});
       if(isNew){ log(`${data.name} entrou na sala.`,'ok'); showToast(`▶ ${data.name} entrou na sala`, 'join'); }
@@ -963,6 +975,7 @@ function wireDataConn(conn, session){
       const isNew = forgetStaleDuplicate(conn.peer, data.name);
       participants[conn.peer] = {name:data.name, isAdmin:!!data.isAdmin, lastSeen:Date.now()};
       renderParticipants();
+      refreshTileNamesForPeer(conn.peer);
       if(isNew){ log(`${data.name} entrou na sala.`,'ok'); showToast(`▶ ${data.name} entrou na sala`, 'join'); }
       if(micOn) ensureVoiceCallTo(conn.peer);
       Object.values(localShares).filter(s=> s.open!==false).forEach(s=> conn.send({type:'share-open', shareId:s.id, label:s.label, open:true}));
@@ -1460,6 +1473,22 @@ function removeRemoteTile(peerId, connId){
 function removeAllTilesFromPeer(peerId){
   Object.keys(remoteTiles).forEach(tid=>{
     if(remoteTiles[tid].peerId===peerId){ remoteTiles[tid].el.remove(); delete remoteTiles[tid]; }
+  });
+}
+/* Se a tela remota chegou (stream) antes do "hello" desse peer, o nome fica temporariamente com
+   o ID técnico (ex.: "vtr_sala1_slot3") em vez do nick. Assim que o "hello" chega, atualiza o texto. */
+function refreshTileNamesForPeer(peerId){
+  const name = (participants[peerId]||{}).name;
+  if(!name) return;
+  Object.values(remoteTiles).forEach(t=>{
+    if(t.peerId===peerId){
+      const nameEl = t.el.querySelector('.tileName');
+      if(nameEl){
+        const parts = nameEl.textContent.split(' — ');
+        const label = parts.length>1 ? parts[parts.length-1] : nameEl.textContent;
+        nameEl.textContent = `${name} — ${label}`;
+      }
+    }
   });
 }
 function setRemoteTilePaused(peerId, shareId, paused){
