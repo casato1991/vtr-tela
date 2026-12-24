@@ -561,14 +561,20 @@ document.getElementById('nickChangeBtn').addEventListener('click', async ()=>{
 
 /* ---------------- Fullscreen por tile ---------------- */
 function toggleTileFullscreen(tileEl){
+  const grid = document.getElementById('screensGrid');
   const already = tileEl.classList.contains('tileFull');
   document.querySelectorAll('.tile.tileFull').forEach(t=>{
     t.classList.remove('tileFull');
     const hint = t.querySelector('.exitHint'); if(hint) hint.remove();
     const fsb = t.querySelector('.fsBtn'); if(fsb){ fsb.textContent='⛶'; fsb.title='Tela cheia'; }
+    // Devolve o tile pro grid normal — ele foi movido pro <body> pra escapar da janela flutuante
+    // (#appWindow usa "transform" pra se centralizar, e isso prende qualquer position:fixed de dentro dela
+    // no tamanho da janela, em vez de cobrir a tela toda — por isso a tela cheia "não saía do lugar").
+    if(grid && t.parentElement!==grid) grid.appendChild(t);
   });
   if(!already){
     tileEl.classList.add('tileFull');
+    if(grid) document.body.appendChild(tileEl);
     const hint = document.createElement('button');
     hint.className='exitHint'; hint.innerHTML='✕ Sair da tela cheia';
     hint.title='Sair da tela cheia (ou tecle Esc, ou clique duas vezes no vídeo)';
