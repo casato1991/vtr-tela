@@ -242,6 +242,17 @@
   #eventsLog div{padding:1px 0;}
   #eventsLog .err{color:#ff6b6b;}
   #eventsLog .ok{color:#39c27a;}
+
+  #chatBar{flex-shrink:0;border-top:1px solid var(--line);background:var(--bg2);display:flex;flex-direction:column;}
+  #chatLog{display:none;max-height:140px;overflow-y:auto;padding:8px 12px 0 12px;font-size:11px;color:var(--txt2);}
+  #chatLog.hasMsgs{display:block;}
+  #chatLog div{padding:2px 0;}
+  #chatLog .chatName{font-weight:700;color:var(--accent2);margin-right:5px;}
+  #chatInput{
+    margin:8px 12px;padding:8px 10px;border-radius:8px;border:1px solid var(--line2);
+    background:var(--bg4);color:var(--txt);font-size:12px;outline:none;transition:border-color .15s;
+  }
+  #chatInput:focus{border-color:var(--accent2);}
 </style>
 </head>
 <body>
@@ -357,6 +368,10 @@
         </div>
         <div id="screensGrid"></div>
         <div id="eventsLog"></div>
+        <div id="chatBar">
+          <div id="chatLog"></div>
+          <input id="chatInput" type="text" maxlength="300" placeholder="Pressione Enter para digitar..." autocomplete="off">
+        </div>
       </div>
     </div>
 
@@ -573,6 +588,43 @@ document.addEventListener('keydown', e=>{
   }
 });
 
+/* ---------------- Chat de texto da sala (estilo DayZ: Enter abre, Enter envia, Esc fecha) ---------------- */
+function appendChatLine(name, text, isMine){
+  const box = document.getElementById('chatLog');
+  if(!box) return;
+  const row = document.createElement('div');
+  const safeName = String(name).replace(/[<>&]/g, c=>({'<':'&lt;','>':'&gt;','&':'&amp;'}[c]));
+  const safeText = String(text).replace(/[<>&]/g, c=>({'<':'&lt;','>':'&gt;','&':'&amp;'}[c]));
+  row.innerHTML = `<span class="chatName">${safeName}${isMine?' (você)':''}:</span>${safeText}`;
+  box.appendChild(row);
+  box.classList.add('hasMsgs');
+  box.scrollTop = box.scrollHeight;
+}
+function sendChat(text){
+  text = text.trim();
+  if(!text) return;
+  appendChatLine(myName, text, true);
+  broadcastData({type:'chat', text});
+}
+document.addEventListener('keydown', e=>{
+  const chatInput = document.getElementById('chatInput');
+  if(!chatInput || document.getElementById('viewRoom').style.display==='none') return;
+  const active = document.activeElement;
+  const typingElsewhere = active && active!==chatInput && (active.tagName==='INPUT' || active.tagName==='TEXTAREA');
+  if(e.key==='Enter' && active!==chatInput && !typingElsewhere){
+    e.preventDefault();
+    chatInput.focus();
+  } else if(e.key==='Enter' && active===chatInput){
+    e.preventDefault();
+    sendChat(chatInput.value);
+    chatInput.value='';
+    chatInput.blur();
+  } else if(e.key==='Escape' && active===chatInput){
+    chatInput.value='';
+    chatInput.blur();
+  }
+});
+
 /* ---------------- Lobby ---------------- */
 function buildLobby(){
   const grid = document.getElementById('roomGrid');
@@ -774,12 +826,16 @@ function wireDataConn(conn){
       conn.send({type:'hello-ack', name:myName, isAdmin});
       if(isNew) log(`${data.name} entrou na sala.`,'ok');
       if(micOn) ensureVoiceCallTo(conn.peer);
+      // Avisa quem acabou de entrar sobre TODAS as telas que eu já estou compartilhando agora —
+      // sem isso, quem entra depois do início do compartilhamento nunca fica sabendo.
+      Object.values(localShares).filter(s=> s.open!==false).forEach(s=> conn.send({type:'share-open', shareId:s.id, label:s.label, open:true}));
     } else if(data.type==='hello-ack'){
       const isNew = forgetStaleDuplicate(conn.peer, data.name);
       participants[conn.peer] = {name:data.name, isAdmin:!!data.isAdmin};
       renderParticipants();
       if(isNew) log(`${data.name} entrou na sala.`,'ok');
       if(micOn) ensureVoiceCallTo(conn.peer);
+      Object.values(localShares).filter(s=> s.open!==false).forEach(s=> conn.send({type:'share-open', shareId:s.id, label:s.label, open:true}));
     } else if(data.type==='bye'){
       const leftName = (participants[conn.peer]||{}).name || 'Um player';
       delete participants[conn.peer];
@@ -791,6 +847,9 @@ function wireDataConn(conn){
       setRemoteTilePaused(conn.peer, data.shareId, data.paused);
     } else if(data.type==='mic'){
       log(`${(participants[conn.peer]||{}).name || conn.peer}: microfone ${data.on?'ligado':'desligado'}.`);
+    } else if(data.type==='chat'){
+      const senderName = (participants[conn.peer]||{}).name || conn.peer;
+      appendChatLine(senderName, data.text, false);
     } else if(data.type==='quality-request'){
       applyOutgoingQuality(conn.peer, data.shareId, data.level);
     } else if(data.type==='admin-kick'){
@@ -812,7 +871,9 @@ function wireDataConn(conn){
       const key = conn.peer+'::'+data.shareId;
       const ownerName = (participants[conn.peer]||{}).name || conn.peer;
       if(!availableShares[key]) availableShares[key] = {peerId:conn.peer, shareId:data.shareId, label:data.label, ownerName, granted:false, requested:false};
-      if(isAdmin && !availableShares[key].requested){
+      // Compartilhamento aberto (pra sala toda): qualquer player assiste automaticamente, sem precisar pedir.
+      // Compartilhamento privado (direcionado a alguém específico): continua precisando de pedido manual.
+      if(data.open !== false && !availableShares[key].requested){
         availableShares[key].requested = true;
         if(conn.open) conn.send({type:'watch-request', shareId:data.shareId});
       }
@@ -825,13 +886,14 @@ function wireDataConn(conn){
     } else if(data.type==='watch-request'){
       const share = localShares[data.shareId];
       if(!share) return;
-      const requesterIsAdmin = (participants[conn.peer]||{}).isAdmin;
       const requesterName = (participants[conn.peer]||{}).name || conn.peer;
-      if(requesterIsAdmin){
+      if(share.open !== false){
+        // Compartilhamento aberto: qualquer player entra automaticamente, sem aprovação manual.
         callPeerWithShare(conn.peer, data.shareId);
-        log(`ADM ${requesterName} entrou automaticamente em "${share.label}" (sem precisar pedir).`,'ok');
+        log(`${requesterName} entrou automaticamente em "${share.label}".`,'ok');
         if(conn.open) conn.send({type:'watch-approved', shareId:data.shareId});
       } else {
+        // Compartilhamento privado/direcionado: mantém a aprovação manual de quem está compartilhando.
         const key = conn.peer+'::'+data.shareId;
         pendingWatchRequests[key] = {peerId:conn.peer, shareId:data.shareId, name:requesterName, label:share.label};
         renderPendingRequests();
@@ -882,6 +944,7 @@ function leaveRoom(wasKicked){
   availableShares={}; pendingWatchRequests={};
   renderAvailableShares(); renderPendingRequests();
   document.getElementById('screensGrid').innerHTML='';
+  { const cl=document.getElementById('chatLog'); if(cl){ cl.innerHTML=''; cl.classList.remove('hasMsgs'); } const ci=document.getElementById('chatInput'); if(ci) ci.value=''; }
   document.getElementById('viewRoom').style.display='none';
   document.getElementById('viewLobby').style.display='flex';
   if(!wasKicked) log('Você saiu da sala.');
@@ -1042,7 +1105,8 @@ async function startSharing(targetIds){
   let stream;
   try{
     stream = await navigator.mediaDevices.getDisplayMedia({
-      video:{width:q.width, height:q.height, frameRate:q.frameRate}, audio:false
+      video:{width:q.width, height:q.height, frameRate:q.frameRate},
+      audio:{echoCancellation:false, noiseSuppression:false, autoGainControl:false}
     });
   }catch(err){ log('Compartilhamento cancelado ou negado.','err'); return; }
 
@@ -1057,19 +1121,19 @@ async function startSharing(targetIds){
   const track = stream.getVideoTracks()[0];
   track.addEventListener('ended', ()=> stopLocalShare(shareId));
 
-  localShares[shareId] = {id:shareId, label, stream, track, calls:{}, quality:sendQuality};
+  // "Aberta" = pra sala toda (vê automaticamente); "privada" = só quem foi escolhido (ex.: botão de assistir 1 player específico).
+  const isOpen = (targetIds === null) || targetIds.length !== 1;
+  localShares[shareId] = {id:shareId, label, stream, track, calls:{}, quality:sendQuality, open:isOpen};
   addLocalTile(shareId, label, stream);
 
   if(targetIds === null){
-    // Compartilhamento "aberto": ADMs entram automaticamente, os demais players precisam pedir permissão.
-    const adminIds = Object.keys(participants).filter(pid=> participants[pid].isAdmin);
-    adminIds.forEach(pid=> callPeerWithShare(pid, shareId));
-    broadcastData({type:'share-open', shareId, label});
-    log(`Compartilhando "${label}" — ADMs entraram automaticamente; os outros players precisam pedir permissão para assistir.`,'ok');
+    // Compartilhamento "aberto": todo mundo na sala vê automaticamente (via share-open -> watch-request -> auto-aprovado).
+    broadcastData({type:'share-open', shareId, label, open:true});
+    log(`Compartilhando "${label}" — todos os players da sala veem automaticamente.`,'ok');
   } else {
     const ids = targetIds.length ? targetIds : Object.keys(dataConns);
     ids.forEach(pid=> callPeerWithShare(pid, shareId));
-    broadcastData({type:'share-open', shareId, label}, Object.keys(dataConns).filter(pid=> !ids.includes(pid)));
+    broadcastData({type:'share-open', shareId, label, open:isOpen}, Object.keys(dataConns).filter(pid=> !ids.includes(pid)));
     log(`Compartilhando "${label}" (${ids.length} destinatário(s) diretos, qualidade ${sendQuality}).`,'ok');
   }
 }
