@@ -2,6 +2,9 @@
 <html lang="pt-BR">
 <head>
 <meta charset="UTF-8">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<meta http-equiv="Pragma" content="no-cache">
+<meta http-equiv="Expires" content="0">
 <title>VTR Tela — Compartilhamento Privado</title>
 <style>
   :root{
@@ -1297,7 +1300,8 @@ function setRemoteTilePaused(peerId, shareId, paused){
   });
 }
 
-log('VTR Tela pronto. Escolha uma sala para começar.');
+const APP_BUILD = '2026-12-24-18h20';
+log(`VTR Tela pronto (versão ${APP_BUILD}). Escolha uma sala para começar.`);
 })();
 </script>
 </body>
