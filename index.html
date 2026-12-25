@@ -1286,12 +1286,22 @@ document.addEventListener('click', e=>{
 async function startSharing(targetIds){
   const q = QUAL[sendQuality];
   let stream;
+  log('Escolha "Uma janela" (ou "Uma guia do Chrome") — NÃO "Tela inteira" — e marque "Compartilhar áudio" na janela que vai abrir, senão quem assistir não vai ouvir o som.');
   try{
     stream = await navigator.mediaDevices.getDisplayMedia({
-      video:{width:q.width, height:q.height, frameRate:q.frameRate},
-      audio:{echoCancellation:false, noiseSuppression:false, autoGainControl:false}
+      video:{width:q.width, height:q.height, frameRate:q.frameRate, displaySurface:'window'},
+      audio:{echoCancellation:false, noiseSuppression:false, autoGainControl:false},
+      // Deixa a sugestão da aba/janela já levar a opção de áudio junto (Chrome oferece áudio em
+      // "Janela"/"Aba", mas NUNCA em "Tela inteira" — isso é limitação do navegador, não do app).
+      systemAudio:'include'
     });
   }catch(err){ log('Compartilhamento cancelado ou negado.','err'); return; }
+
+  if(stream.getAudioTracks().length === 0){
+    log('⚠️ Essa tela foi compartilhada SEM áudio (nenhuma trilha de som capturada). Pare e compartilhe de novo escolhendo "Uma janela" ou "Uma guia do Chrome" e marcando a caixinha "Compartilhar áudio" — "Tela inteira" nunca tem áudio no Chrome.','err');
+  } else {
+    log('Áudio capturado junto com a tela — quem assistir vai ouvir o som.','ok');
+  }
 
   // Ao começar uma nova transmissão, desliga TODAS as anteriores primeiro — cada player só pode
   // ter 1 tela ativa por vez; assim que a nova entra, a antiga some pra todo mundo (incl. tiles remotos).
@@ -1508,7 +1518,7 @@ function setRemoteTilePaused(peerId, shareId, paused){
   });
 }
 
-const APP_BUILD = '2026-12-24-18h20';
+const APP_BUILD = '2026-12-25-19h35';
 log(`VTR Tela pronto (versão ${APP_BUILD}). Escolha uma sala para começar.`);
 })();
 </script>
