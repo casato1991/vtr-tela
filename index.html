@@ -215,6 +215,8 @@
   }
   .tileIcoBtn:hover{border-color:var(--accent);color:#fff;}
   .tileIcoBtn.active{background:var(--accent-grad);border-color:var(--accent2);color:#fff;}
+  .tileIcoBtn.noAudio{width:auto;padding:0 7px;font-size:9.5px;border-color:#7a2626;color:#ff8d8d;background:rgba(228,46,46,.12);}
+  .tileIcoBtn.noAudio:hover{border-color:#ff8d8d;}
   .tileQualPop{position:relative;}
   .tileQualMenu{
     display:none;position:absolute;bottom:26px;right:0;background:var(--bg1);border:1px solid var(--line2);
@@ -1307,17 +1309,19 @@ async function startSharing(targetIds){
   // ter 1 tela ativa por vez; assim que a nova entra, a antiga some pra todo mundo (incl. tiles remotos).
   Object.keys(localShares).forEach(sid=> stopLocalShare(sid));
 
+  const hasAudio = stream.getAudioTracks().length > 0;
   shareCounter++;
   const shareId = 'share'+shareCounter;
   // Usa o contador geral (nunca repete/reaproveita número), mesmo depois de parar e abrir outras telas.
   const label = `Tela ${shareCounter}`;
   const track = stream.getVideoTracks()[0];
+  const audioTrack = stream.getAudioTracks()[0] || null;
   track.addEventListener('ended', ()=> stopLocalShare(shareId));
 
   // "Aberta" = pra sala toda (vê automaticamente); "privada" = só quem foi escolhido (ex.: botão de assistir 1 player específico).
   const isOpen = (targetIds === null) || targetIds.length !== 1;
-  localShares[shareId] = {id:shareId, label, stream, track, calls:{}, quality:sendQuality, open:isOpen};
-  addLocalTile(shareId, label, stream);
+  localShares[shareId] = {id:shareId, label, stream, track, audioTrack, audioMuted:false, calls:{}, quality:sendQuality, open:isOpen};
+  addLocalTile(shareId, label, stream, hasAudio);
 
   if(targetIds === null){
     // Compartilhamento "aberto": todo mundo na sala vê automaticamente (via share-open -> watch-request -> auto-aprovado).
@@ -1384,10 +1388,13 @@ function applyOutgoingQuality(viewerPeerId, shareId, level){
 }
 
 /* ---------------- Tiles locais ---------------- */
-function addLocalTile(shareId, label, stream){
+function addLocalTile(shareId, label, stream, hasAudio){
   const grid = document.getElementById('screensGrid');
   const tile = document.createElement('div');
   tile.className='tile isLocal'; tile.id='tile_local_'+shareId;
+  const audioBtnHtml = hasAudio
+    ? `<button class="tileIcoBtn btnAudio" title="Mutar/compartilhar áudio">🔊</button>`
+    : `<button class="tileIcoBtn btnAudio noAudio" title="Essa tela foi compartilhada sem áudio — pare e compartilhe de novo marcando 'Compartilhar áudio'">🔇 sem áudio</button>`;
   tile.innerHTML = `
     <div class="tileVideoWrap" title="Clique duas vezes para tela cheia">
       <video autoplay muted playsinline></video>
@@ -1396,12 +1403,28 @@ function addLocalTile(shareId, label, stream){
     </div>
     <div class="tileFoot">
       <div class="tileName">${label} (sua)</div>
+      ${audioBtnHtml}
       <button class="tileIcoBtn btnPause" title="Pausar/retomar">⏸</button>
       <button class="tileIcoBtn btnStop" title="Parar compartilhamento">■</button>
     </div>`;
   tile.querySelector('video').srcObject = stream;
   tile.querySelector('.fsBtn').addEventListener('click', ()=> toggleTileFullscreen(tile));
   tile.querySelector('.tileVideoWrap').addEventListener('dblclick', ()=> toggleTileFullscreen(tile));
+
+  const audioBtn = tile.querySelector('.btnAudio');
+  audioBtn.addEventListener('click', ()=>{
+    const share = localShares[shareId];
+    if(!share || !share.audioTrack){
+      log('Essa transmissão não tem trilha de áudio — pare ("■") e compartilhe de novo escolhendo "Uma janela"/"Uma guia do Chrome" e marcando "Compartilhar áudio".','err');
+      return;
+    }
+    share.audioMuted = !share.audioMuted;
+    share.audioTrack.enabled = !share.audioMuted;
+    audioBtn.textContent = share.audioMuted ? '🔇' : '🔊';
+    audioBtn.classList.toggle('active', share.audioMuted);
+    log(share.audioMuted ? `Áudio de "${label}" mutado para quem assiste.` : `Áudio de "${label}" compartilhado — quem assiste já ouve.`, 'ok');
+  });
+
   const pauseBtn = tile.querySelector('.btnPause');
   let paused=false;
   pauseBtn.addEventListener('click', ()=>{
@@ -1518,7 +1541,7 @@ function setRemoteTilePaused(peerId, shareId, paused){
   });
 }
 
-const APP_BUILD = '2026-12-25-19h35';
+const APP_BUILD = '2026-12-25-19h48';
 log(`VTR Tela pronto (versão ${APP_BUILD}). Escolha uma sala para começar.`);
 })();
 </script>
