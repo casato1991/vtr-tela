@@ -1329,10 +1329,13 @@ function renderParticipants(){
   box.innerHTML='';
   const ids = Object.keys(participants);
   document.getElementById('rhCount').textContent = `${ids.length+1} / 10`;
-  if(ids.length===0){
-    box.innerHTML = '<div style="font-size:10.5px;color:#6b7280;">Nenhum outro player ainda.</div>';
-    return;
-  }
+  // Linha do próprio player, sempre em primeiro na caixinha (sem botões de ação, é só pra aparecer).
+  const meBadge = isAdmin? ' <span class="admBadge">ADM</span>' : '';
+  const meRow = document.createElement('div');
+  meRow.className='partRow';
+  meRow.innerHTML = `<div class="partRowTop"><div class="partDot"></div><div class="partName">${myName}${meBadge} <span style="opacity:.55;">(você)</span></div></div>`;
+  box.appendChild(meRow);
+  if(ids.length===0) return;
   ids.forEach(id=>{
     const p = participants[id];
     const row = document.createElement('div');
@@ -1759,7 +1762,7 @@ function setRemoteTilePaused(peerId, shareId, paused){
   });
 }
 
-const APP_BUILD = '2026-12-26-18h10';
+const APP_BUILD = '2026-12-26-18h20';
 log(`VTR Tela pronto (versão ${APP_BUILD}). Escolha uma sala para começar.`);
 
 // Hook de diagnóstico - só pra investigação manual, não afeta o funcionamento do app.
