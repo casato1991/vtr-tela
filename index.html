@@ -1125,6 +1125,15 @@ function wireDataConn(conn, session){
       delete availableShares[key];
       delete pendingWatchRequests[key];
       renderAvailableShares(); renderPendingRequests();
+      // ESSENCIAL: antes só limpava a listinha de "telas disponíveis" — a tela de vídeo em si
+      // (tile) continuava na tela de quem assistia, porque dependia só do evento de fechamento
+      // da chamada WebRTC (call.close()) pra sumir, e esse evento às vezes não chega no outro
+      // lado a tempo (rede/TURN instável). Resultado: quem estava assistindo, se a pessoa parava
+      // e começava a compartilhar de novo (ex.: fechou o jogo e abriu de novo), ficava com a tela
+      // velha (travada/fantasma) E a tela nova ao mesmo tempo — duas telas da mesma pessoa.
+      // Agora, assim que chega o aviso explícito de "parei de compartilhar", a tela visual some
+      // na hora, garantido, sem depender do WebRTC avisar sozinho.
+      removeAllTilesFromPeer(conn.peer);
     } else if(data.type==='watch-request'){
       const share = localShares[data.shareId];
       if(!share) return;
@@ -1388,8 +1397,11 @@ document.getElementById('btnShareMain').addEventListener('click', e=>{
 document.querySelectorAll('#shareMainMenu button').forEach(b=>{
   b.addEventListener('click', ()=>{
     document.getElementById('shareMainPop').classList.remove('open');
-    if(b.dataset.mode==='all') startSharing(Object.keys(dataConns));
-    else startSharing(null);
+    // "Para todos" = aberta de verdade (todo mundo entra sozinho, até quem entrar DEPOIS também).
+    // "Tela única" = privada/restrita (só quem for aprovado manualmente, exceto ADM que entra direto).
+    // Antes estava INVERTIDO (cada um chamando a função errada) — corrigido.
+    if(b.dataset.mode==='all') startSharing(null);
+    else startSharing(Object.keys(dataConns));
   });
 });
 document.addEventListener('click', e=>{
@@ -1431,8 +1443,11 @@ async function startSharing(targetIds){
   const audioTrack = stream.getAudioTracks()[0] || null;
   track.addEventListener('ended', ()=> stopLocalShare(shareId));
 
-  // "Aberta" = pra sala toda (vê automaticamente); "privada" = só quem foi escolhido (ex.: botão de assistir 1 player específico).
-  const isOpen = (targetIds === null) || targetIds.length !== 1;
+  // "Aberta" = pra sala toda, todo mundo entra sozinho (até quem entrar DEPOIS); "privada/restrita" =
+  // só quem foi escolhido ou aprovado manualmente (não depende de quantos nomes tem na lista).
+  // Antes dava "aberta" por engano sempre que tinha mais de 1 nome na lista de alvos (ex.: no modo
+  // "Tela única" com 2+ players na sala) — corrigido: só é aberta quando targetIds é null mesmo.
+  const isOpen = (targetIds === null);
   localShares[shareId] = {id:shareId, label, stream, track, audioTrack, audioMuted:false, calls:{}, quality:sendQuality, open:isOpen};
   addLocalTile(shareId, label, stream, hasAudio);
 
@@ -1762,7 +1777,7 @@ function setRemoteTilePaused(peerId, shareId, paused){
   });
 }
 
-const APP_BUILD = '2026-12-26-18h20';
+const APP_BUILD = '2026-12-26-18h30';
 log(`VTR Tela pronto (versão ${APP_BUILD}). Escolha uma sala para começar.`);
 
 // Hook de diagnóstico - só pra investigação manual, não afeta o funcionamento do app.
