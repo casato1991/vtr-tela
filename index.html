@@ -1644,6 +1644,22 @@ function addRemoteTile(peerId, connId, stream, label){
     </div>`;
   const video = tile.querySelector('video');
   video.srcObject = stream;
+  // Diagnóstico: um MediaStreamTrack de vídeo pode ficar "mute" sozinho (evento do próprio
+  // navegador) quando o fluxo de dados trava momentaneamente (ex.: perda de pacote/TURN
+  // sobrecarregado) — isso deixa a imagem PRETA sem nenhum erro, sem o track "terminar" (onended
+  // não dispara). É um candidato forte pro "começa bem e depois de um tempo fica preta". Só loga,
+  // não mexe em nada — pra confirmar se é isso mesmo antes de decidir o que fazer.
+  stream.getVideoTracks().forEach(track=>{
+    track.addEventListener('mute', ()=>{
+      log(`⚠️ O fluxo de vídeo de ${name} (${label}) travou momentaneamente (evento "mute" do navegador) — é provavelmente a causa da tela preta. Rede/TURN sobrecarregado.`,'err');
+    });
+    track.addEventListener('unmute', ()=>{
+      log(`Fluxo de vídeo de ${name} (${label}) voltou ao normal.`,'ok');
+    });
+    track.addEventListener('ended', ()=>{
+      log(`O compartilhamento de ${name} (${label}) terminou do lado dele.`,'err');
+    });
+  });
   // O Chrome bloqueia autoplay de <video> COM áudio sem um clique antes na página (política de
   // autoplay) — e como a tela de outro player entra sozinha (watch-request automático, sem
   // nenhum clique do viewer), o play() falha silenciosamente e a tela fica preta e travada pra
@@ -1734,7 +1750,7 @@ function setRemoteTilePaused(peerId, shareId, paused){
   });
 }
 
-const APP_BUILD = '2026-12-26-04h15';
+const APP_BUILD = '2026-12-26-18h00';
 log(`VTR Tela pronto (versão ${APP_BUILD}). Escolha uma sala para começar.`);
 
 // Hook de diagnóstico - só pra investigação manual, não afeta o funcionamento do app.
