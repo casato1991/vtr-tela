@@ -1199,7 +1199,7 @@ function enterRoomUI(){
   stopLobbyOccupancyScan();
   document.getElementById('viewLobby').style.display='none';
   document.getElementById('viewRoom').style.display='flex';
-  document.getElementById('meNameLabel').innerHTML = myName + (isAdmin? ' <span class="admBadge">ADM</span>' : '');
+  document.getElementById('meNameLabel').innerHTML = myName + (isAdmin? ' <span class="admBadge">ADM</span>' : '') + ` <span style="opacity:.5;font-weight:400;font-size:9.5px;">(slot ${mySlot})</span>`;
   document.getElementById('rhTitle').textContent = `Sala ${myRoom}`;
   document.getElementById('admPanel').style.display = isAdmin? 'block' : 'none';
   renderParticipants();
@@ -1729,7 +1729,7 @@ function setRemoteTilePaused(peerId, shareId, paused){
   });
 }
 
-const APP_BUILD = '2026-12-26-03h32';
+const APP_BUILD = '2026-12-26-03h35';
 log(`VTR Tela pronto (versão ${APP_BUILD}). Escolha uma sala para começar.`);
 })();
 </script>
