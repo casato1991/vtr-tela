@@ -986,6 +986,8 @@ function connectToSlotWithRetry(room, slot, session, attempt){
   let settled = false;
   let conn;
   try{ conn = myPeer.connect(id, {reliable:true}); }catch(e){ return; }
+  window.__vtrActiveConns = window.__vtrActiveConns || {};
+  window.__vtrActiveConns[id] = conn;
   pendingSlotAttempts[id] = ()=>{
     // Slot realmente vazio (o PeerJS já confirmou) — não é erro nenhum, não precisa de retry nem de log.
     if(settled || session !== roomSessionId) return;
@@ -1729,7 +1731,7 @@ function setRemoteTilePaused(peerId, shareId, paused){
   });
 }
 
-const APP_BUILD = '2026-12-26-03h45';
+const APP_BUILD = '2026-12-26-03h48';
 log(`VTR Tela pronto (versão ${APP_BUILD}). Escolha uma sala para começar.`);
 
 // Hook de diagnóstico - só pra investigação manual, não afeta o funcionamento do app.
@@ -1748,7 +1750,11 @@ window.__vtrDebug = function(){
     peerDestroyed: myPeer && myPeer.destroyed,
     dataConnsCount: Object.keys(dataConns||{}).length,
     dataConns: conns,
-    pendingSlotAttempts: Object.keys(pendingSlotAttempts||{})
+    pendingSlotAttempts: Object.keys(pendingSlotAttempts||{}).map(id=>{
+      const c = (window.__vtrActiveConns||{})[id];
+      const pc = c && c.peerConnection;
+      return { id, connOpen: c && c.open, peerConnectionState: pc ? pc.connectionState : 'n/a (sem peerConnection ainda)', iceState: pc ? pc.iceConnectionState : 'n/a', iceGathering: pc ? pc.iceGatheringState : 'n/a', signalingState: pc ? pc.signalingState : 'n/a' };
+    })
   };
 };
 })();
