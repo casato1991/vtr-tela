@@ -1729,8 +1729,28 @@ function setRemoteTilePaused(peerId, shareId, paused){
   });
 }
 
-const APP_BUILD = '2026-12-26-03h40';
+const APP_BUILD = '2026-12-26-03h45';
 log(`VTR Tela pronto (versão ${APP_BUILD}). Escolha uma sala para começar.`);
+
+// Hook de diagnóstico - só pra investigação manual, não afeta o funcionamento do app.
+window.__vtrDebug = function(){
+  const conns = {};
+  Object.keys(dataConns||{}).forEach(id=>{
+    const c = dataConns[id];
+    conns[id] = { open: c && c.open, peerConnectionState: c && c.peerConnection ? c.peerConnection.connectionState : 'n/a', iceState: c && c.peerConnection ? c.peerConnection.iceConnectionState : 'n/a' };
+  });
+  return {
+    build: APP_BUILD,
+    myName, myRoom, mySlot, roomSessionId, isAdmin,
+    peerId: myPeer && myPeer.id,
+    peerOpen: myPeer && myPeer.open,
+    peerDisconnected: myPeer && myPeer.disconnected,
+    peerDestroyed: myPeer && myPeer.destroyed,
+    dataConnsCount: Object.keys(dataConns||{}).length,
+    dataConns: conns,
+    pendingSlotAttempts: Object.keys(pendingSlotAttempts||{})
+  };
+};
 })();
 </script>
 </body>
