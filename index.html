@@ -998,13 +998,13 @@ function connectToSlotWithRetry(room, slot, session, attempt){
     settled = true;
     delete pendingSlotAttempts[id];
     try{ conn.close(); }catch(e){}
-    if(attempt < 3){
-      log(`Conexão com o slot ${slot} demorando demais (rede lenta) — tentando de novo (${attempt+1}/3)...`);
+    if(attempt < 4){
+      log(`Conexão com o slot ${slot} demorando demais (rede lenta) — tentando de novo (${attempt+1}/4)...`);
       connectToSlotWithRetry(room, slot, session, attempt+1);
     } else {
-      log(`Não consegui conectar com o slot ${slot} depois de 3 tentativas — tem alguém lá mas a conexão não fecha (provável bloqueio de rede entre vocês).`,'err');
+      log(`Não consegui conectar com o slot ${slot} depois de 4 tentativas — tem alguém lá mas a conexão não fecha (provável bloqueio de rede entre vocês).`,'err');
     }
-  }, 12000);
+  }, 15000);
   conn.on('open', ()=>{
     delete pendingSlotAttempts[id];
     if(settled) return;
@@ -1729,7 +1729,7 @@ function setRemoteTilePaused(peerId, shareId, paused){
   });
 }
 
-const APP_BUILD = '2026-12-26-03h35';
+const APP_BUILD = '2026-12-26-03h40';
 log(`VTR Tela pronto (versão ${APP_BUILD}). Escolha uma sala para começar.`);
 })();
 </script>
