@@ -413,13 +413,16 @@ const ROOMS = 5, SLOTS_PER_ROOM = 10;
 // "tem alguém no slot mas a conexão não fecha", ou seja, SEM TURN a conexão direta P2P trava de
 // vez pra esse par específico (rede fechada de um dos dois lados, tipo CGNAT/4G). Então o TURN era
 // necessário sim — religando. Sem sinal de que ele estivesse causando problema por si só.
+/* TURN próprio (conta grátis do CASATO no metered.ca, criada em 26/12/2026) - credencial não é
+   mais compartilhada publicamente com o mundo inteiro feito a antiga "openrelayproject", que travava
+   (ICE ficava preso em "checking" pra sempre) provavelmente por estar sobrecarregada. */
 const ICE_CONFIG = {
   iceServers: [
-    { urls: "stun:stun.l.google.com:19302" },
-    { urls: "stun:stun1.l.google.com:19302" },
-    { urls: "turn:openrelay.metered.ca:80", username: "openrelayproject", credential: "openrelayproject" },
-    { urls: "turn:openrelay.metered.ca:443", username: "openrelayproject", credential: "openrelayproject" },
-    { urls: "turn:openrelay.metered.ca:443?transport=tcp", username: "openrelayproject", credential: "openrelayproject" }
+    { urls: "stun:stun.relay.metered.ca:80" },
+    { urls: "turn:global.relay.metered.ca:80", username: "f280000b1f443935936d9fbd", credential: "UNzxuxIPnoa26GHD" },
+    { urls: "turn:global.relay.metered.ca:80?transport=tcp", username: "f280000b1f443935936d9fbd", credential: "UNzxuxIPnoa26GHD" },
+    { urls: "turn:global.relay.metered.ca:443", username: "f280000b1f443935936d9fbd", credential: "UNzxuxIPnoa26GHD" },
+    { urls: "turns:global.relay.metered.ca:443?transport=tcp", username: "f280000b1f443935936d9fbd", credential: "UNzxuxIPnoa26GHD" }
   ]
 };
 const QUAL = {
@@ -1731,7 +1734,7 @@ function setRemoteTilePaused(peerId, shareId, paused){
   });
 }
 
-const APP_BUILD = '2026-12-26-03h48';
+const APP_BUILD = '2026-12-26-04h15';
 log(`VTR Tela pronto (versão ${APP_BUILD}). Escolha uma sala para começar.`);
 
 // Hook de diagnóstico - só pra investigação manual, não afeta o funcionamento do app.
