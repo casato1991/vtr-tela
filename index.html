@@ -896,8 +896,13 @@ function tryClaimSlot(id, session){
         settled=true;
         try{p.destroy();}catch(e){}
         resolve(false);
-      } else if(err.type !== 'peer-unavailable'){
-        // "peer-unavailable" aqui só significa que aquele slot da sala está vazio — é normal, não é erro de verdade.
+      } else if(err.type === 'peer-unavailable'){
+        // "peer-unavailable" aqui só significa que aquele slot da sala está vazio — é normal, não é
+        // erro de verdade. O PeerJS já avisa isso quase na hora (não precisa esperar o timeout de
+        // 12s) — por isso repassamos pro connectToSlotWithRetry resolver o slot como "vazio" direto,
+        // em vez de deixar ele travado até estourar o timeout e logar um erro falso.
+        resolvePeerUnavailable(err.message);
+      } else {
         log('Erro de conexão: '+err.type,'err');
       }
     });
@@ -952,12 +957,24 @@ function wirePeerIncoming(p, session){
   });
 }
 
-/* Antes, se a conexão de dados com um slot ocupado travasse na negociação (ICE lento/TURN
-   sobrecarregado), ela ficava pendurada pra sempre, sem abrir e sem erro nenhum — e do ponto de
-   vista de quem está nos dois lados parecia "o outro não está na sala"/"não está me vendo",
-   mesmo os dois estando na MESMA sala. Agora, se não abrir em 12s, tenta de novo (até 3 vezes no
-   total) e avisa no log — assim dá pra saber se é demora de rede (acaba conectando) ou falha de
-   verdade (nunca conecta mesmo depois de tentar), em vez de ficar escuro sem explicação. */
+/* Antes, se a conexão de dados com um slot ocupado travasse na negociação (ICE lento), ela ficava
+   pendurada pra sempre, sem abrir e sem erro nenhum — e do ponto de vista de quem está nos dois
+   lados parecia "o outro não está na sala"/"não está me vendo", mesmo os dois estando na MESMA
+   sala. Agora, se não abrir em 12s, tenta de novo (até 3 vezes no total) e avisa no log.
+   IMPORTANTE: a GRANDE maioria dos 9 slots que tentamos conectar em cada sala está vazia (só 1
+   player de verdade) — e pra esses, o PeerJS já avisa isso quase na hora (evento "peer-unavailable"
+   no peer, tratado lá no tryClaimSlot), SEM precisar esperar o timeout. `resolvePeerUnavailable`
+   abaixo escuta esse aviso e resolve a tentativa correspondente como "slot vazio" na hora — sem
+   isso, cada um dos 9 slots vazios ficava preso os 12s inteiros e, pior ainda, acabava logando um
+   "não consegui conectar" falso depois de 3 tentativas (36s!) pra slots que nunca tiveram ninguém. */
+let pendingSlotAttempts = {}; // id -> função a chamar quando o PeerJS avisar que esse slot está vazio
+function resolvePeerUnavailable(errMessage){
+  const m = /Could not connect to peer (.+)$/.exec(errMessage||'');
+  if(!m) return;
+  const id = m[1];
+  const fn = pendingSlotAttempts[id];
+  if(fn){ delete pendingSlotAttempts[id]; fn(); }
+}
 function connectToOtherSlots(session){
   for(let slot=1; slot<=SLOTS_PER_ROOM; slot++){
     if(slot===mySlot) continue;
@@ -970,18 +987,27 @@ function connectToSlotWithRetry(room, slot, session, attempt){
   let settled = false;
   let conn;
   try{ conn = myPeer.connect(id, {reliable:true}); }catch(e){ return; }
+  pendingSlotAttempts[id] = ()=>{
+    // Slot realmente vazio (o PeerJS já confirmou) — não é erro nenhum, não precisa de retry nem de log.
+    if(settled || session !== roomSessionId) return;
+    settled = true;
+    clearTimeout(timeout);
+    try{ conn.close(); }catch(e){}
+  };
   const timeout = setTimeout(()=>{
     if(settled || session !== roomSessionId) return;
     settled = true;
+    delete pendingSlotAttempts[id];
     try{ conn.close(); }catch(e){}
     if(attempt < 3){
-      log(`Conexão com o slot ${slot} demorando demais (ICE/TURN lento) — tentando de novo (${attempt+1}/3)...`);
+      log(`Conexão com o slot ${slot} demorando demais (rede lenta) — tentando de novo (${attempt+1}/3)...`);
       connectToSlotWithRetry(room, slot, session, attempt+1);
     } else {
-      log(`Não consegui conectar com o slot ${slot} depois de 3 tentativas — pode ser que ninguém esteja lá, ou rede/TURN bloqueando essa conexão específica.`,'err');
+      log(`Não consegui conectar com o slot ${slot} depois de 3 tentativas — tem alguém lá mas a conexão não fecha (provável bloqueio de rede entre vocês).`,'err');
     }
   }, 12000);
   conn.on('open', ()=>{
+    delete pendingSlotAttempts[id];
     if(settled) return;
     settled = true;
     clearTimeout(timeout);
@@ -1704,7 +1730,7 @@ function setRemoteTilePaused(peerId, shareId, paused){
   });
 }
 
-const APP_BUILD = '2026-12-26-02h50';
+const APP_BUILD = '2026-12-26-02h55';
 log(`VTR Tela pronto (versão ${APP_BUILD}). Escolha uma sala para começar.`);
 })();
 </script>
