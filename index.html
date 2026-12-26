@@ -905,6 +905,22 @@ function tryClaimSlot(id, session){
 }
 
 function wirePeerIncoming(p, session){
+  // O PeerJS usa um servidor de sinalização público (da própria biblioteca) só pra apresentar um
+  // player ao outro — depois disso a conexão é direta entre os dois. Só que esse servidor público
+  // às vezes cai a conexão de sinalização (WebSocket) sozinho, SEM disparar nenhum erro — só o
+  // evento "disconnected". Sem reconectar isso, o player fica logado mas invisível pros outros:
+  // ninguém mais consegue encontrá-lo (nem ele a ninguém), mesmo os dois estando na mesma sala e
+  // sem nenhuma mensagem de erro aparecer. Isso explica muito bem o "mesma sala, zero conexão,
+  // sem erro nenhum" que a gente tá vendo. Corrige reconectando sozinho assim que isso acontece.
+  p.on('disconnected', ()=>{
+    if(session !== roomSessionId || p.destroyed) return;
+    log('A conexão com o servidor de sinalização caiu (sem erro visível) — reconectando sozinho...','err');
+    try{ p.reconnect(); }catch(e){}
+  });
+  p.on('close', ()=>{
+    if(session !== roomSessionId) return;
+    log('A conexão com o servidor de sinalização foi encerrada de vez — pode ser necessário sair e entrar na sala de novo.','err');
+  });
   p.on('connection', conn=>{
     if(session !== roomSessionId){ try{conn.close();}catch(e){} return; }
     dataConns[conn.peer] = conn;
@@ -1121,6 +1137,13 @@ const HEARTBEAT_INTERVAL_MS = 8000, HEARTBEAT_TIMEOUT_MS = 25000;
 /* Detecta quem travou/fechou sem avisar (sem mandar "bye"): se não chega NENHUMA mensagem
    (nem o ping periódico) de um participante por tempo demais, trata como desconectado. */
 function checkStaleParticipants(){
+  // Rede de segurança extra pro caso do servidor de sinalização cair sem disparar "disconnected"
+  // a tempo (corrida entre o evento e o listener) — confere direto a propriedade do Peer a cada
+  // batida do heartbeat e reconecta sozinho se precisar.
+  if(myPeer && !myPeer.destroyed && myPeer.disconnected){
+    log('Sinalização caiu (detectado pelo heartbeat) — reconectando sozinho...','err');
+    try{ myPeer.reconnect(); }catch(e){}
+  }
   const now = Date.now();
   Object.keys(participants).forEach(pid=>{
     const p = participants[pid];
@@ -1681,7 +1704,7 @@ function setRemoteTilePaused(peerId, shareId, paused){
   });
 }
 
-const APP_BUILD = '2026-12-26-02h38';
+const APP_BUILD = '2026-12-26-02h50';
 log(`VTR Tela pronto (versão ${APP_BUILD}). Escolha uma sala para começar.`);
 })();
 </script>
