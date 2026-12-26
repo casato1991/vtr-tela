@@ -1561,6 +1561,34 @@ function addRemoteTile(peerId, connId, stream, label){
     </div>`;
   const video = tile.querySelector('video');
   video.srcObject = stream;
+  // O Chrome bloqueia autoplay de <video> COM áudio sem um clique antes na página (política de
+  // autoplay) — e como a tela de outro player entra sozinha (watch-request automático, sem
+  // nenhum clique do viewer), o play() falha silenciosamente e a tela fica preta e travada pra
+  // sempre, mesmo com o stream certinho chegando. Corrige tocando mudo nesse caso (garante que
+  // sempre aparece a imagem) e mostra um botão pra ativar o som com 1 clique (que aí sim conta
+  // como gesto do usuário e libera o áudio).
+  const tryPlayRemoteVideo = ()=>{
+    const p = video.play();
+    if(p && p.catch) p.catch(()=>{
+      video.muted = true;
+      video.play().catch(()=>{});
+      if(!tile.querySelector('.btnUnmute')){
+        const btn = document.createElement('button');
+        btn.className = 'tileIcoBtn btnUnmute';
+        btn.title = 'Ativar som';
+        btn.style.cssText = 'position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);padding:8px 14px;font-size:13px;z-index:5;';
+        btn.textContent = '🔇 Clique para ativar o som';
+        btn.addEventListener('click', e=>{
+          e.stopPropagation();
+          video.muted = false;
+          video.play().catch(()=>{});
+          btn.remove();
+        });
+        tile.querySelector('.tileVideoWrap').appendChild(btn);
+      }
+    });
+  };
+  tryPlayRemoteVideo();
   tile.querySelector('.fsBtn').addEventListener('click', ()=> toggleTileFullscreen(tile));
   tile.querySelector('.tileVideoWrap').addEventListener('dblclick', e=>{
     if(e.target.closest('.btnHide')) return;
@@ -1623,7 +1651,7 @@ function setRemoteTilePaused(peerId, shareId, paused){
   });
 }
 
-const APP_BUILD = '2026-12-26-02h15';
+const APP_BUILD = '2026-12-26-02h25';
 log(`VTR Tela pronto (versão ${APP_BUILD}). Escolha uma sala para começar.`);
 })();
 </script>
