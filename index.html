@@ -348,8 +348,8 @@
           <div class="sideLabel">Qualidade de envio</div>
           <div class="selRow"><span>Minhas telas</span>
             <div class="qualSeg" id="sendQualSeg">
-              <button class="qualBtn" data-q="baixa">Baixa</button>
-              <button class="qualBtn active" data-q="media">Média</button>
+              <button class="qualBtn active" data-q="baixa">Baixa</button>
+              <button class="qualBtn" data-q="media">Média</button>
               <button class="qualBtn" data-q="alta">Alta</button>
             </div>
           </div>
@@ -439,7 +439,11 @@ let remoteTiles = {};         // tileId (peerId+shareId) -> {video, el, paused, 
 let availableShares = {};     // peerId::shareId -> {peerId, shareId, label, ownerName, granted, requested} (telas de outros, do MEU ponto de vista)
 let pendingWatchRequests = {};// peerId::shareId -> {peerId, shareId, name, label} (pedidos recebidos para as MINHAS telas)
 let micStream = null, micOn = false, deafened = false;
-let sendQuality = "media";
+// Começa em "baixa": com 2+ players relayando ao mesmo tempo pelo TURN gratuito compartilhado
+// (openrelay.metered.ca), "média" (700kbps) sobrecarrega e a tela trava/fica preta; "baixa"
+// (150kbps) é bem mais tranquila pra esse TURN aguentar várias telas ao mesmo tempo. Quem quiser
+// mais qualidade pode subir manualmente depois (ex.: quando só tem 1-2 pessoas na sala).
+let sendQuality = "baixa";
 let shareCounter = 0;
 
 function log(msg, cls){
@@ -1122,6 +1126,7 @@ function enterRoomUI(){
   document.getElementById('admPanel').style.display = isAdmin? 'block' : 'none';
   renderParticipants();
   startHeartbeat();
+  startQualityMonitor();
 }
 
 document.getElementById('backToLobby').addEventListener('click', ()=> leaveRoom(false));
@@ -1130,6 +1135,7 @@ function leaveRoom(wasKicked){
   roomSessionId++; // invalida NA HORA qualquer conexão/chamada/mensagem desta sessão que ainda esteja "no ar"
   joiningInProgress = false;
   stopHeartbeat();
+  stopQualityMonitor();
   exitAllTileFullscreen();
   broadcastData({type:'bye'});
   Object.values(localShares).forEach(s=> stopLocalShare(s.id));
@@ -1371,6 +1377,69 @@ function stopLocalShare(shareId){
   log(`Parou de compartilhar "${share.label}".`);
 }
 
+/* Rebaixa a qualidade sozinho quando a rede/TURN está sofrendo (muita perda de pacote) — comum
+   quando tem 2+ telas relayando ao mesmo tempo pelo TURN gratuito compartilhado. Só desce, nunca
+   sobe sozinho de volta (evita ficar oscilando); quem quiser mais qualidade de novo escolhe manual. */
+const QUALITY_DOWNSTEPS = {alta:'media', media:'baixa'};
+let qualityMonitorTimer = null;
+async function monitorOutgoingShares(){
+  for(const shareId in localShares){
+    const share = localShares[shareId];
+    for(const peerId in share.calls){
+      const call = share.calls[peerId];
+      const pc = call && call.peerConnection; if(!pc) continue;
+      try{
+        const stats = await pc.getStats();
+        let report=null;
+        stats.forEach(r=>{ if(r.type==='outbound-rtp' && r.kind==='video') report=r; });
+        if(!report) continue;
+        const lost = report.packetsLost||0, sent = report.packetsSent||0;
+        if(sent < 50) continue; // pouca amostra ainda, espera mais
+        const lossRatio = lost/(sent+lost);
+        if(lossRatio > 0.08 && QUALITY_DOWNSTEPS[share.quality]){
+          const down = QUALITY_DOWNSTEPS[share.quality];
+          share.quality = down;
+          applySenderBitrate(call, QUAL[down].maxBitrate);
+          const name = (participants[peerId]||{}).name || peerId;
+          log(`⚠️ Rede fraca pra ${name} (${(lossRatio*100).toFixed(0)}% de perda de pacote) — baixando "${share.label}" pra qualidade ${down} automaticamente.`,'err');
+        }
+      }catch(e){}
+    }
+  }
+}
+function startQualityMonitor(){
+  stopQualityMonitor();
+  qualityMonitorTimer = setInterval(monitorOutgoingShares, 4000);
+}
+function stopQualityMonitor(){
+  if(qualityMonitorTimer){ clearInterval(qualityMonitorTimer); qualityMonitorTimer=null; }
+}
+
+/* Avisa no log se uma tela remota ficou "travada" (stream chegou mas nenhum frame novo é
+   decodificado por um tempo) — sinal forte de TURN/rede sobrecarregada, não de bug no app.
+   Antes isso era só uma tela preta sem explicação nenhuma. */
+function watchForBlackScreen(tileId, video, peerId, label){
+  let lastFrames = -1, stalledTicks = 0, warned = false;
+  const iv = setInterval(()=>{
+    if(!remoteTiles[tileId]){ clearInterval(iv); return; }
+    let frames = null;
+    if(video.getVideoPlaybackQuality) frames = video.getVideoPlaybackQuality().totalVideoFrames;
+    else if(typeof video.webkitDecodedFrameCount === 'number') frames = video.webkitDecodedFrameCount;
+    if(frames==null) return;
+    if(frames === lastFrames){
+      stalledTicks++;
+      if(stalledTicks===4 && !warned){
+        warned = true;
+        const name = (participants[peerId]||{}).name || peerId;
+        log(`⚠️ Tela de ${name} (${label}) não está chegando imagem há alguns segundos — provável rede/TURN sobrecarregado (comum com vários players na sala ao mesmo tempo). Se persistir, peça pra ${name} tentar uma qualidade mais baixa.`,'err');
+      }
+    } else {
+      stalledTicks = 0; warned = false;
+    }
+    lastFrames = frames;
+  }, 2000);
+}
+
 function applySenderBitrate(call, maxBitrate){
   const trySet = ()=>{
     const pc = call.peerConnection;
@@ -1515,6 +1584,7 @@ function addRemoteTile(peerId, connId, stream, label){
   });
   grid.appendChild(tile);
   remoteTiles[tileId] = {el:tile, video, peerId};
+  watchForBlackScreen(tileId, video, peerId, label);
 }
 
 function removeRemoteTile(peerId, connId){
@@ -1553,7 +1623,7 @@ function setRemoteTilePaused(peerId, shareId, paused){
   });
 }
 
-const APP_BUILD = '2026-12-25-19h48';
+const APP_BUILD = '2026-12-26-02h15';
 log(`VTR Tela pronto (versão ${APP_BUILD}). Escolha uma sala para começar.`);
 })();
 </script>
