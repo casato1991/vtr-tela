@@ -408,21 +408,20 @@
 "use strict";
 
 const ROOMS = 5, SLOTS_PER_ROOM = 10;
-// 26/12 02:35: voltado a usar a configuração padrão do PeerJS (sem STUN/TURN customizado) — é
-// exatamente como estava em 24/12, quando testaram com 4 players telando ao mesmo tempo na mesma
-// sala sem problema nenhum. O TURN (openrelay.metered.ca) tinha sido adicionado ontem numa
-// tentativa de ajudar com NAT fechado, mas não resolveu o caso do Scum (mesma sala, zero conexão)
-// e pode até ter atrapalhado (gatilho extra na negociação ICE). Fica desligado por enquanto;
-// a constante continua aqui, comentada, caso precise ligar nela de novo no futuro.
-// const ICE_CONFIG = {
-//   iceServers: [
-//     { urls: "stun:stun.l.google.com:19302" },
-//     { urls: "stun:stun1.l.google.com:19302" },
-//     { urls: "turn:openrelay.metered.ca:80", username: "openrelayproject", credential: "openrelayproject" },
-//     { urls: "turn:openrelay.metered.ca:443", username: "openrelayproject", credential: "openrelayproject" },
-//     { urls: "turn:openrelay.metered.ca:443?transport=tcp", username: "openrelayproject", credential: "openrelayproject" }
-//   ]
-// };
+// 26/12 03:30: religado de novo. Tinha desligado às 02h35 achando que não era a causa do problema
+// do Scum — mas o log real (depois de corrigir o ruído falso dos slots vazios) mostrou bem claro:
+// "tem alguém no slot mas a conexão não fecha", ou seja, SEM TURN a conexão direta P2P trava de
+// vez pra esse par específico (rede fechada de um dos dois lados, tipo CGNAT/4G). Então o TURN era
+// necessário sim — religando. Sem sinal de que ele estivesse causando problema por si só.
+const ICE_CONFIG = {
+  iceServers: [
+    { urls: "stun:stun.l.google.com:19302" },
+    { urls: "stun:stun1.l.google.com:19302" },
+    { urls: "turn:openrelay.metered.ca:80", username: "openrelayproject", credential: "openrelayproject" },
+    { urls: "turn:openrelay.metered.ca:443", username: "openrelayproject", credential: "openrelayproject" },
+    { urls: "turn:openrelay.metered.ca:443?transport=tcp", username: "openrelayproject", credential: "openrelayproject" }
+  ]
+};
 const QUAL = {
   baixa: {width:{ideal:640}, height:{ideal:360}, frameRate:{ideal:8}, maxBitrate:150000},
   media: {width:{ideal:1280},height:{ideal:720}, frameRate:{ideal:15},maxBitrate:700000},
@@ -750,7 +749,7 @@ function scanLobbyOccupancyOnce(){
 function startLobbyOccupancyScan(){
   if(lobbyScanTimer) return; // já rodando
   if(!lobbyProbePeer || lobbyProbePeer.destroyed){
-    lobbyProbePeer = new Peer({debug:0});
+    lobbyProbePeer = new Peer({debug:0, config: ICE_CONFIG});
     // ignora silenciosamente "peer-unavailable" (é o esperado pra todo slot livre); só evita erro não tratado.
     lobbyProbePeer.on('error', err=>{ if(err.type!=='peer-unavailable'){ /* sonda falhou por outro motivo — sem ação, só não derruba a página */ } });
     lobbyProbePeer.on('open', ()=>{ scanLobbyOccupancyOnce(); });
@@ -883,7 +882,7 @@ async function joinRoom(room){
 
 function tryClaimSlot(id, session){
   return new Promise(resolve=>{
-    const p = new Peer(id, {debug:0});
+    const p = new Peer(id, {debug:0, config: ICE_CONFIG});
     let settled=false;
     p.on('open', ()=>{
       if(settled) return;
@@ -1730,7 +1729,7 @@ function setRemoteTilePaused(peerId, shareId, paused){
   });
 }
 
-const APP_BUILD = '2026-12-26-02h55';
+const APP_BUILD = '2026-12-26-03h32';
 log(`VTR Tela pronto (versão ${APP_BUILD}). Escolha uma sala para começar.`);
 })();
 </script>
