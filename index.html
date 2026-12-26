@@ -408,6 +408,18 @@
 "use strict";
 
 const ROOMS = 5, SLOTS_PER_ROOM = 10;
+// STUN + TURN de apoio: sem isso, dois players em redes mais fechadas (4G, CGNAT de operadora,
+// roteador mais restrito) nunca fecham a conexão P2P direta entre si — e como o PeerJS não avisa
+// com um erro claro pra esse caso, parecia "sala funcionando" mas ninguém via a tela/entrada do outro.
+const ICE_CONFIG = {
+  iceServers: [
+    { urls: "stun:stun.l.google.com:19302" },
+    { urls: "stun:stun1.l.google.com:19302" },
+    { urls: "turn:openrelay.metered.ca:80", username: "openrelayproject", credential: "openrelayproject" },
+    { urls: "turn:openrelay.metered.ca:443", username: "openrelayproject", credential: "openrelayproject" },
+    { urls: "turn:openrelay.metered.ca:443?transport=tcp", username: "openrelayproject", credential: "openrelayproject" }
+  ]
+};
 const QUAL = {
   baixa: {width:{ideal:640}, height:{ideal:360}, frameRate:{ideal:8}, maxBitrate:150000},
   media: {width:{ideal:1280},height:{ideal:720}, frameRate:{ideal:15},maxBitrate:700000},
@@ -731,7 +743,7 @@ function scanLobbyOccupancyOnce(){
 function startLobbyOccupancyScan(){
   if(lobbyScanTimer) return; // já rodando
   if(!lobbyProbePeer || lobbyProbePeer.destroyed){
-    lobbyProbePeer = new Peer({debug:0});
+    lobbyProbePeer = new Peer({debug:0, config: ICE_CONFIG});
     // ignora silenciosamente "peer-unavailable" (é o esperado pra todo slot livre); só evita erro não tratado.
     lobbyProbePeer.on('error', err=>{ if(err.type!=='peer-unavailable'){ /* sonda falhou por outro motivo — sem ação, só não derruba a página */ } });
     lobbyProbePeer.on('open', ()=>{ scanLobbyOccupancyOnce(); });
@@ -864,7 +876,7 @@ async function joinRoom(room){
 
 function tryClaimSlot(id, session){
   return new Promise(resolve=>{
-    const p = new Peer(id, {debug:0});
+    const p = new Peer(id, {debug:0, config: ICE_CONFIG});
     let settled=false;
     p.on('open', ()=>{
       if(settled) return;
@@ -922,12 +934,26 @@ function connectToOtherSlots(session){
     if(slot===mySlot) continue;
     const id = `vtr_sala${myRoom}_slot${slot}`;
     const conn = myPeer.connect(id, {reliable:true});
+    let settled = false;
+    // Se o slot estiver vazio de verdade, o PeerJS costuma avisar rápido (erro "peer-unavailable").
+    // Se demorar mais que isso sem abrir e sem erro, é sinal de problema de rede/NAT entre os dois
+    // (conexão P2P que nunca fecha) — antes isso ficava em silêncio total, sem nenhum aviso.
+    const stuckTimer = setTimeout(()=>{
+      if(settled || session !== roomSessionId) return;
+      settled = true;
+      log(`Não consegui conectar com alguém na Sala ${myRoom} (slot ${slot}) — pode ser problema de rede/NAT. Tente recarregar a página dos dois lados.`,'err');
+      try{ conn.close(); }catch(e){}
+    }, 10000);
     conn.on('open', ()=>{
+      if(settled) return;
+      settled = true;
+      clearTimeout(stuckTimer);
       if(session !== roomSessionId){ try{conn.close();}catch(e){} return; }
       dataConns[id] = conn;
       conn.send({type:'hello', name:myName, isAdmin});
       wireDataConn(conn, session);
     });
+    conn.on('error', ()=>{ settled = true; clearTimeout(stuckTimer); });
   }
 }
 
