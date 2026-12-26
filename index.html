@@ -133,6 +133,7 @@
   #meRow{display:flex;align-items:center;gap:8px;font-size:12px;}
   #meDot{width:8px;height:8px;border-radius:50%;background:var(--ok);flex-shrink:0;}
   #backToLobby{font-size:10.5px;color:var(--txt3);background:none;border:none;padding:0;text-decoration:underline;margin-top:4px;}
+  #closeAppBtn{font-size:10.5px;color:#ff6b6b;background:none;border:none;padding:0;text-decoration:underline;margin-top:6px;display:block;}
 
   .selRow{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-top:6px;}
   .selRow span{font-size:10.5px;color:var(--txt2);}
@@ -323,6 +324,7 @@
         <div class="sideBlock">
           <div id="meRow"><div id="meDot"></div><div id="meNameLabel">—</div></div>
           <button id="backToLobby">← Voltar para salas</button>
+          <button id="closeAppBtn" title="Fecha tudo e recomeça do zero, igual um F5">✕ Fechar programa</button>
         </div>
 
         <div class="sideBlock" id="admPanel" style="display:none;">
@@ -1213,6 +1215,13 @@ function enterRoomUI(){
 }
 
 document.getElementById('backToLobby').addEventListener('click', ()=> leaveRoom(false));
+// "Fechar programa": sai da sala (avisando todo mundo direitinho, igual sair normal) e DEPOIS
+// recarrega a página inteira (igual um F5) - garante que tudo começa 100% limpo da próxima vez
+// que entrar, sem nenhum resto de estado antigo que pudesse causar tela duplicada.
+document.getElementById('closeAppBtn').addEventListener('click', ()=>{
+  try{ leaveRoom(false); }catch(e){}
+  setTimeout(()=> location.reload(), 350);
+});
 
 function leaveRoom(wasKicked){
   roomSessionId++; // invalida NA HORA qualquer conexão/chamada/mensagem desta sessão que ainda esteja "no ar"
@@ -1750,7 +1759,7 @@ function setRemoteTilePaused(peerId, shareId, paused){
   });
 }
 
-const APP_BUILD = '2026-12-26-18h00';
+const APP_BUILD = '2026-12-26-18h10';
 log(`VTR Tela pronto (versão ${APP_BUILD}). Escolha uma sala para começar.`);
 
 // Hook de diagnóstico - só pra investigação manual, não afeta o funcionamento do app.
