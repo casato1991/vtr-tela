@@ -934,26 +934,12 @@ function connectToOtherSlots(session){
     if(slot===mySlot) continue;
     const id = `vtr_sala${myRoom}_slot${slot}`;
     const conn = myPeer.connect(id, {reliable:true});
-    let settled = false;
-    // Se o slot estiver vazio de verdade, o PeerJS costuma avisar rápido (erro "peer-unavailable").
-    // Se demorar mais que isso sem abrir e sem erro, é sinal de problema de rede/NAT entre os dois
-    // (conexão P2P que nunca fecha) — antes isso ficava em silêncio total, sem nenhum aviso.
-    const stuckTimer = setTimeout(()=>{
-      if(settled || session !== roomSessionId) return;
-      settled = true;
-      log(`Não consegui conectar com alguém na Sala ${myRoom} (slot ${slot}) — pode ser problema de rede/NAT. Tente recarregar a página dos dois lados.`,'err');
-      try{ conn.close(); }catch(e){}
-    }, 10000);
     conn.on('open', ()=>{
-      if(settled) return;
-      settled = true;
-      clearTimeout(stuckTimer);
       if(session !== roomSessionId){ try{conn.close();}catch(e){} return; }
       dataConns[id] = conn;
       conn.send({type:'hello', name:myName, isAdmin});
       wireDataConn(conn, session);
     });
-    conn.on('error', ()=>{ settled = true; clearTimeout(stuckTimer); });
   }
 }
 
